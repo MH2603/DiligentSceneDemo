@@ -107,7 +107,8 @@ See README.md for build/run commands and layout.
 
 1. macOS GL ✅  2. macOS Vulkan via MoltenVK ✅  3. Web (Emscripten) ✅ WebGL 2 verified; WebGPU built but not yet run in a WebGPU browser  4. Android ✅ GLES + Vulkan verified on emulator (lifecycle test)  5. Windows.
 
-Current work: turning the viewer into the multi-scene **Rendering Playground** on branch `playground`.
+Rendering Playground (branch `playground`): M0–M8 done 2026-11-28 — 6 scenes on macOS VK/GL, WebGL, Android GLES/VK.
+See `Docs/PLATFORM_SUPPORT.md` and `Docs/RENDERING_FEATURES.md`. Open: WebGPU run, real Android device, Windows.
 Spec: `Docs/ARCHITECTURE.md`. Execution plan, verification commands, agent rules and progress log:
 `Docs/DEVELOPMENT_ROADMAP.md` — read it before starting any playground task; it overrides the spec where
 they differ. Emscripten: `source /Volumes/MH_Kingston/PersonProject/emsdk/emsdk_env.sh` before web builds.
