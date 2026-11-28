@@ -1,0 +1,37 @@
+#include "Common/Output.fxh"
+#include "Grass/GrassCommon.fxh"
+
+struct PSInput
+{
+    float4 Pos      : SV_POSITION;
+    float3 Normal   : NORMAL;
+    float3 WorldPos : WORLD_POS;
+    float2 BladeUV  : TEXCOORD0;
+    float  ColorVar : TEXCOORD1;
+};
+
+float4 main(in PSInput PSIn) : SV_Target
+{
+    float v   = PSIn.BladeUV.y;
+    float var = PSIn.ColorVar;
+
+    // Root -> tip gradient (linear colors), per-blade variation from dark green to dry yellow-green.
+    float3 rootColor = float3(0.015, 0.045, 0.008);
+    float3 tipColor  = lerp(float3(0.16, 0.36, 0.04), float3(0.36, 0.40, 0.08), var * var);
+    float3 albedo    = lerp(rootColor, tipColor, v) * lerp(0.75, 1.15, var);
+
+    float3 N = normalize(PSIn.Normal);
+    float3 L = -g_Light.xyz; // toward the light
+    float3 V = normalize(g_CameraPos.xyz - PSIn.WorldPos);
+
+    float ao      = lerp(0.35, 1.0, v); // self-shadowing near the ground
+    float diffuse = saturate(dot(N, L)) * 0.85 + 0.15; // a little wrap: blades are thin
+    // Translucency: light shining through the blade when looking toward the sun, stronger at the tip.
+    float trans = pow(saturate(dot(-V, L)), 3.0) * 0.6 * v;
+
+    float3 sun   = GRASS_SUN_COLOR * g_Light.w;
+    float3 color = albedo * (GRASS_AMBIENT_COLOR * ao + sun * (diffuse * ao + trans));
+    color += tipColor * (0.12 * v * v); // tip lightening
+
+    return EncodeOutput(float4(color, 1.0));
+}

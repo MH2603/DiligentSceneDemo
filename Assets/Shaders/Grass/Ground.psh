@@ -1,0 +1,32 @@
+#include "Common/Output.fxh"
+#include "Grass/GrassCommon.fxh"
+
+struct PSInput
+{
+    float4 Pos      : SV_POSITION;
+    float3 WorldPos : WORLD_POS;
+};
+
+float4 main(in PSInput PSIn) : SV_Target
+{
+    float2 xz = PSIn.WorldPos.xz;
+
+    // Mossy soil under the field, bare soil outside it, with cheap procedural variation.
+    float  n       = 0.5 + 0.25 * sin(xz.x * 1.3 + sin(xz.y * 0.7) * 2.0) + 0.25 * sin(xz.y * 1.7 + sin(xz.x * 0.9) * 2.0);
+    float2 edge    = abs(xz) - g_Interact.ww;
+    float  inField = 1.0 - smoothstep(-0.5, 1.0, max(edge.x, edge.y));
+    float3 soil    = lerp(float3(0.060, 0.045, 0.028), float3(0.085, 0.065, 0.040), n);
+    float3 moss    = lerp(float3(0.020, 0.040, 0.010), float3(0.035, 0.060, 0.015), n);
+    float3 albedo  = lerp(soil, moss, inField);
+
+    float  ndl   = saturate(-g_Light.y);
+    float3 color = albedo * (GRASS_AMBIENT_COLOR + GRASS_SUN_COLOR * g_Light.w * ndl);
+
+    // Interaction marker: darker trampled spot inside the radius, bright ring at the radius, center dot.
+    float d = length(xz - g_Interact.xy);
+    color *= 1.0 - 0.45 * g_Interact.z * (1.0 - smoothstep(0.0, g_Blade.z, d));
+    float marker = max(InteractionRing(xz), g_Interact.z * (1.0 - smoothstep(0.10, 0.16, d)));
+    color = lerp(color, float3(1.0, 0.55, 0.12), marker * 0.9);
+
+    return EncodeOutput(float4(color, 1.0));
+}
