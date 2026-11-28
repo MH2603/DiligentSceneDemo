@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #if defined(__APPLE__)
 // Declared manually: <mach-o/dyld.h> pulls in <mach-o/loader.h>, which defines
@@ -158,18 +159,16 @@ void OnChar(GLFWwindow* window, unsigned int codepoint)
 
 int main(int argc, char** argv)
 {
-    const std::filesystem::path assets = ExecutableDir() / "Assets";
-
     AppConfig config;
-    config.ModelPath          = (assets / "Models/DamagedHelmet/DamagedHelmet.gltf").string();
-    config.EnvironmentMapPath = (assets / "Textures/papermill.ktx").string();
+    config.AssetRoot = (ExecutableDir() / "Assets").string() + "/";
 
     // Usage: DiligentSceneDemo [model.gltf|.glb] [--mode vk|gl] [--frames N] [--screenshot out.png] [--orbit DX]
+    //                          [shared app flags: --scene ID --set ID=V --fixed-dt S --cycle-scenes N --no-ui]
     //   --mode vk|gl        graphics backend (default: vk if built, else gl)
     //   --frames N          close the window after N frames (smoke tests / CI)
     //   --screenshot PATH   save the last frame (needs --frames) as PNG
     //   --orbit DX          orbit the camera by DX pixels before rendering
-    //   --no-ui             no ImGui (pixel-exact screenshots of the 3D view)
+    //   model path          glTF for the helmet scene instead of DamagedHelmet
 #if DEMO_HAS_VULKAN
     std::string mode = "vk";
 #else
@@ -178,21 +177,26 @@ int main(int argc, char** argv)
     long        maxFrames = -1;
     std::string screenshotPath;
     float       initialOrbit = 0;
-    for (int i = 1; i < argc; ++i)
+
+    const std::vector<std::string> rest = ParseAppArgs(std::vector<std::string>(argv + 1, argv + argc), config);
+    for (size_t i = 0; i < rest.size(); ++i)
     {
-        const std::string arg = argv[i];
-        if (arg == "--mode" && i + 1 < argc)
-            mode = argv[++i];
-        else if (arg == "--frames" && i + 1 < argc)
-            maxFrames = std::stol(argv[++i]);
-        else if (arg == "--screenshot" && i + 1 < argc)
-            screenshotPath = argv[++i];
-        else if (arg == "--orbit" && i + 1 < argc)
-            initialOrbit = std::stof(argv[++i]);
-        else if (arg == "--no-ui")
-            config.ShowUI = false;
+        const std::string& arg = rest[i];
+        if (arg == "--mode" && i + 1 < rest.size())
+            mode = rest[++i];
+        else if (arg == "--frames" && i + 1 < rest.size())
+            maxFrames = std::stol(rest[++i]);
+        else if (arg == "--screenshot" && i + 1 < rest.size())
+            screenshotPath = rest[++i];
+        else if (arg == "--orbit" && i + 1 < rest.size())
+            initialOrbit = std::stof(rest[++i]);
+        else if (arg.rfind("--", 0) == 0)
+        {
+            std::fprintf(stderr, "Unknown or incomplete option '%s'\n", arg.c_str());
+            return 1;
+        }
         else
-            config.ModelPath = arg;
+            config.ModelOverride = arg;
     }
 
     const bool useGL = (mode == "gl");
@@ -254,7 +258,6 @@ int main(int argc, char** argv)
     RendererCreateInfo rendererCI;
     rendererCI.Width              = static_cast<Diligent::Uint32>(fbWidth);
     rendererCI.Height             = static_cast<Diligent::Uint32>(fbHeight);
-    rendererCI.EnvironmentMapPath = config.EnvironmentMapPath;
     if (useGL)
     {
         // Diligent attaches to the current GL context; no native handle needed.
@@ -289,7 +292,7 @@ int main(int argc, char** argv)
 
             double prevTime   = glfwGetTime();
             long   frameCount = 0;
-            while (!glfwWindowShouldClose(window))
+            while (!glfwWindowShouldClose(window) && !app.WantsQuit())
             {
                 if (maxFrames >= 0 && frameCount++ >= maxFrames)
                     break;

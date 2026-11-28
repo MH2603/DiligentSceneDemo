@@ -1,6 +1,6 @@
 # M1 Design — Multi-Scene Architecture
 
-Status: **proposed, awaiting owner review** (Roadmap §3 M1 checkpoint).
+Status: **approved 2026-11-28, implemented** (all three open points accepted as recommended).
 Scope: the shared contracts every scene and agent will build on. After approval, changes to anything
 in this file go through the main session only.
 

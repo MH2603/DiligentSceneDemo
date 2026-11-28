@@ -43,6 +43,7 @@ struct AndroidState
     // Touch: 1 finger = primary pointer (UI, or orbit in the viewport), 2 fingers = pinch zoom.
     int   ActivePointers = 0;
     float LastPinchDist  = 0;
+    std::string Args;        // intent extra "args" (shared app flags, e.g. "--scene empty")
     float Density        = 1; // px per dp: the UI scale, so UI and gestures have the same physical size everywhere
 };
 
@@ -107,16 +108,15 @@ void OnWindowCreated(android_app* app, AndroidState& s)
     InitFileSystem(app->activity, s.DeviceType);
 
     AppConfig config;
-    config.UIScale            = s.Density;
-    config.ModelPath          = "Models/DamagedHelmet/DamagedHelmet.gltf";
-    config.EnvironmentMapPath = "Textures/papermill.ktx";
+    config.AssetRoot = ""; // APK assets root == Assets/
+    config.UIScale   = s.Density;
+    ParseAppArgs(SplitArgs(s.Args), config); // intent extra "args": shared app flags
 
     RendererCreateInfo ci;
     ci.DeviceType         = s.DeviceType;
     ci.Window             = window;
     ci.Width              = static_cast<Diligent::Uint32>(ANativeWindow_getWidth(app->window));
     ci.Height             = static_cast<Diligent::Uint32>(ANativeWindow_getHeight(app->window));
-    ci.EnvironmentMapPath = config.EnvironmentMapPath;
     ci.PlatformPresents   = false; // Diligent presents (eglSwapBuffers / vkQueuePresent)
 
     s.App = std::make_unique<Application>();
@@ -240,6 +240,7 @@ void android_main(android_app* app)
     AndroidState s;
 
     const std::string mode = GetIntentStringExtra(app->activity, "mode");
+    s.Args                 = GetIntentStringExtra(app->activity, "args");
 #if DEMO_HAS_VULKAN
     s.DeviceType = (mode == "gl" || mode == "gles") ? Diligent::RENDER_DEVICE_TYPE_GL : Diligent::RENDER_DEVICE_TYPE_VULKAN;
 #else
@@ -248,7 +249,7 @@ void android_main(android_app* app)
     s.Density = AConfiguration_getDensity(app->config) / 160.0f;
     if (s.Density <= 0)
         s.Density = 1;
-    LOGI("Starting, requested mode '%s'", mode.c_str());
+    LOGI("Starting, requested mode '%s', args '%s'", mode.c_str(), s.Args.c_str());
 
     app->userData     = &s;
     app->onAppCmd     = HandleCmd;

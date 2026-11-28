@@ -9,10 +9,14 @@
 #include "Platforms/interface/NativeWindow.h"
 #include "Common/interface/RefCntAutoPtr.hpp"
 #include "Common/interface/BasicMath.hpp"
+#include "Graphics/GraphicsEngine/interface/Shader.h"
 
-class Scene;
-struct SceneModel;
+#include "Render/GraphicsCapabilities.h"
+
+class GltfModelSet;
+struct GltfModel;
 class OrbitCamera;
+struct FrameStats;
 
 namespace Diligent
 {
@@ -35,10 +39,22 @@ struct RendererCreateInfo
 
     // Equirectangular HDR/LDR environment map used for image-based lighting.
     std::string EnvironmentMapPath;
+
+    // Directory holding the scenes' HLSL sources (Assets/Shaders), searched by CreateShader().
+    std::string ShaderDirectory;
 };
 
-// Owns the Diligent device, context, swap chain and the PBR renderer.
-// Platform-independent.
+// Lighting for the shared PBR path (DrawGltf).
+struct PbrLighting
+{
+    Diligent::float3 Direction = Diligent::normalize(Diligent::float3{0.5f, -0.6f, 0.3f});
+    float            Intensity = 3.0f; // directional light
+    float            IBLScale  = 1.0f; // environment (image-based) light
+};
+
+// Owns the Diligent device, context, swap chain and the shared PBR renderer + IBL.
+// Platform-independent, and independent of any demo scene: scenes draw
+// through DrawGltf() or their own pipelines (created with CreateShader()).
 class Renderer
 {
 public:
@@ -61,10 +77,26 @@ public:
     bool HasSurface() const { return m_pSwapChain != nullptr && !m_SurfaceSuspended; }
 
     // Creates SRBs for a freshly loaded model and binds IBL textures.
-    void PrepareModel(SceneModel& model);
+    void PrepareModel(GltfModel& model);
 
-    void Render(Scene& scene, const OrbitCamera& camera);
+    // Binds the back buffer + depth and clears them. clearColor is linear; it is
+    // sRGB-encoded for non-sRGB back buffers, like shader output is.
+    void BeginFrame(const Diligent::float4& clearColorLinear);
+
+    // Draws glTF models with the shared PBR pipeline and IBL (opaque/mask, then blend).
+    void DrawGltf(GltfModelSet& models, const OrbitCamera& camera, const PbrLighting& lighting, FrameStats& stats);
+
     void Present();
+
+    // HLSL shader from ShaderDirectory (e.g. "Empty/Triangle.vsh"), with the
+    // common macros (CONVERT_OUTPUT_TO_SRGB) plus any extra ones. Null on failure (logged).
+    Diligent::RefCntAutoPtr<Diligent::IShader> CreateShader(const char*                     name,
+                                                            const char*                     filePath,
+                                                            Diligent::SHADER_TYPE           type,
+                                                            const char*                     entryPoint = "main",
+                                                            const Diligent::ShaderMacroArray& extraMacros = {}) const;
+
+    const GraphicsCapabilities& Caps() const { return m_Caps; }
 
     // Reads back the current back buffer and writes it as PNG. Call after
     // Render() and before Present(). Debug/verification aid; stalls the GPU.
@@ -95,8 +127,8 @@ private:
     Diligent::RefCntAutoPtr<Diligent::ITextureView> m_pIrradianceSRV;
     Diligent::RefCntAutoPtr<Diligent::ITextureView> m_pPrefilteredEnvSRV;
 
-    Diligent::float3 m_LightDirection;
-    float            m_LightIntensity = 3.0f;
+    GraphicsCapabilities                                         m_Caps;
+    Diligent::RefCntAutoPtr<Diligent::IShaderSourceInputStreamFactory> m_pShaderFactory;
 
     bool m_PlatformPresents = false;
     bool m_SurfaceSuspended = false;

@@ -13,8 +13,8 @@ struct IRenderDevice;
 struct IDeviceContext;
 } // namespace Diligent
 
-// One glTF model placed in the scene.
-struct SceneModel
+// One glTF model placed in the world.
+struct GltfModel
 {
     std::unique_ptr<Diligent::GLTF::Model> Model;
     Diligent::GLTF::ModelTransforms        Transforms;   // node matrices, root transform applied
@@ -25,10 +25,19 @@ struct SceneModel
     // GPU bindings (SRBs) created by the Renderer for this model. SRBs hold
     // their own references to the textures/buffers they bind.
     Diligent::GLTF_PBR_Renderer::ModelResourceBindings Bindings;
+
+    // Per-frame submission cost of this model (one draw per primitive), for FrameStats.
+    Diligent::Uint32 DrawCount     = 0;
+    Diligent::Uint64 TriangleCount = 0;
+
+    // Recomputes node transforms with an extra world transform applied after the
+    // root transform (e.g. a user-controlled rotation). Updates WorldBounds.
+    void SetWorldTransform(const Diligent::float4x4& world);
 };
 
-// A static scene: a list of glTF models. Owns their CPU and GPU data.
-class Scene
+// A list of glTF models drawn with the shared PBR renderer (Renderer::DrawGltf).
+// Owns their CPU and GPU data. Used by scenes; knows nothing about them.
+class GltfModelSet
 {
 public:
     // Loads a glTF 2.0 file (.gltf / .glb). On success the model is appended.
@@ -41,12 +50,12 @@ public:
 
     void Clear() { m_Models.clear(); }
 
-    std::vector<SceneModel>&       Models() { return m_Models; }
-    const std::vector<SceneModel>& Models() const { return m_Models; }
+    std::vector<GltfModel>&       Models() { return m_Models; }
+    const std::vector<GltfModel>& Models() const { return m_Models; }
 
     // Union of all model bounds in world space.
     Diligent::BoundBox Bounds() const;
 
 private:
-    std::vector<SceneModel> m_Models;
+    std::vector<GltfModel> m_Models;
 };

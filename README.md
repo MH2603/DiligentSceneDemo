@@ -125,9 +125,13 @@ Android/test_lifecycle.sh emulator-5554 gl out/ && Android/test_lifecycle.sh emu
 
 ```
 Source/
-  App/        Application   – owns Renderer, Scene, Camera; lifecycle + input entry points
-  Render/     Renderer      – Diligent device/context/swap chain, GLTF_PBR_Renderer, IBL
-  Scene/      Scene         – glTF loading (Diligent AssetLoader), model transforms/bounds
+  App/        Application   – owns Renderer, UI, Camera, scene manager; lifecycle + input routing
+              AppArgs       – shared command-line flags (--scene, --set, --fixed-dt, --cycle-scenes, --no-ui)
+  Render/     Renderer      – Diligent device/context/swap chain, shared PBR + IBL, shader creation, capabilities
+              GltfModelSet  – glTF loading (Diligent AssetLoader), model transforms/bounds
+  Scenes/     Common/       – IDemoScene, DemoSceneContext, Parameters, SceneRegistry, SceneManager
+              <Name>/       – one directory per demo scene (Helmet, Empty, Grass, Water, Snow, Animation, FlowField)
+  UI/         ImGuiLayer    – Dear ImGui context + Diligent renderer
   Camera/     OrbitCamera   – yaw/pitch/distance → view/projection
   Platform/
     Desktop/  MainGLFW.cpp  – window, GL context, input, main loop (only file using GLFW)

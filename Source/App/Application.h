@@ -1,29 +1,31 @@
 #pragma once
 
+#include <memory>
 #include <string>
+#include <vector>
 
+#include "App/AppArgs.h"
 #include "Camera/OrbitCamera.h"
 #include "Render/Renderer.h"
-#include "Scene/Scene.h"
+#include "Scenes/Common/DemoSceneContext.h"
+#include "Scenes/Common/SceneManager.h"
+#include "Scenes/Common/SceneRegistry.h"
 #include "UI/ImGuiLayer.h"
-
-struct AppConfig
-{
-    std::string ModelPath;
-    std::string EnvironmentMapPath;
-    float       UIScale = 1.0f; // physical pixels per UI unit (content scale / devicePixelRatio / density)
-    bool        ShowUI  = true; // false: no ImGui at all (pixel-exact screenshots of the 3D view)
-};
 
 // Platform-independent application. The platform layer owns the window and
 // the main loop, and calls into this class:
 //
 //   Initialize() -> { OnXxx() input, Resize(), Frame(), [platform swap] }* -> Shutdown()
+//
+// It owns the shared services (renderer, UI, camera) and the scene manager,
+// which owns the one active demo scene.
 class Application
 {
 public:
-    ~Application() { Shutdown(); }
+    Application();
+    ~Application();
 
+    // rendererCI.EnvironmentMapPath / ShaderDirectory default to config.AssetRoot-based paths.
     bool Initialize(const RendererCreateInfo& rendererCI, const AppConfig& config);
     void Shutdown();
 
@@ -35,7 +37,7 @@ public:
     bool OnSurfaceRestored(const Diligent::NativeWindow& window) { return m_Renderer.ResumeSurface(window); }
 
     // Input, already translated by the platform layer. The UI gets it first;
-    // whatever the UI doesn't consume drives the viewport (camera).
+    // what the UI doesn't consume goes to the scene (Interact mode) or the camera.
     //   positions: render-surface pixels, origin top-left
     //   button:    0 = primary (left mouse / first finger), 1 = right, 2 = middle
     //   wheel:     + = scroll up = zoom in
@@ -56,19 +58,40 @@ public:
     // Saves the next rendered frame to a PNG (verification aid).
     void RequestScreenshot(std::string path) { m_ScreenshotPath = std::move(path); }
 
+    // True when the app wants to exit (e.g. --cycle-scenes finished). Desktop honors it.
+    bool WantsQuit() const { return m_QuitRequested; }
+
 private:
-    void BuildUI(float deltaSeconds);
+    void BuildUI();
+    void BuildParameterPanel();
+    void UpdateSceneCycling();
+    PointerEvent MakePointerEvent(PointerEvent::Type type) const;
 
-    // Declaration order matters for destruction: GPU users (Scene, UI) must die before Renderer.
-    Renderer    m_Renderer;
-    Scene       m_Scene;
-    ImGuiLayer  m_UI;
-    OrbitCamera m_Camera;
+    // Declaration order matters for destruction (reverse): the scene manager and
+    // the UI release GPU objects before the Renderer releases the device.
+    Renderer                      m_Renderer;
+    OrbitCamera                   m_Camera;
+    SceneRegistry                 m_Registry;
+    DemoSceneContext              m_SceneContext;
+    std::unique_ptr<SceneManager> m_Scenes;
+    ImGuiLayer                    m_UI;
+
+    AppConfig   m_Config;
     std::string m_ScreenshotPath;
-    bool        m_Initialized = false;
-    bool        m_ShowUI      = true;
+    bool        m_Initialized   = false;
+    bool        m_QuitRequested = false;
 
-    // Viewport drag state (pointer pressed outside the UI).
-    bool  m_ViewportDrag = false;
+    // Pointer state. Primary button drives the scene in Interact mode, else orbits.
+    bool  m_InteractMode = false;
+    bool  m_OrbitDrag    = false;
+    bool  m_SceneDrag    = false;
     float m_PointerX = 0, m_PointerY = 0;
+
+    Diligent::Uint32 m_SurfaceW = 0, m_SurfaceH = 0; // last size reported to the scene
+
+    // --cycle-scenes
+    std::vector<std::string> m_CycleList;
+    size_t                   m_CycleIndex       = 0;
+    int                      m_CyclesDone       = 0;
+    int                      m_FramesInScene    = 0;
 };

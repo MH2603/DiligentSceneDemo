@@ -29,7 +29,8 @@
 #endif
 
 #include "Camera/OrbitCamera.h"
-#include "Scene/Scene.h"
+#include "Render/GltfModelSet.h"
+#include "Scenes/Common/SceneTypes.h"
 
 namespace Diligent
 {
@@ -44,10 +45,7 @@ namespace HLSL
 
 using namespace Diligent;
 
-Renderer::Renderer() :
-    m_LightDirection{normalize(float3{0.5f, -0.6f, 0.3f})}
-{
-}
+Renderer::Renderer() = default;
 
 Renderer::~Renderer()
 {
@@ -64,6 +62,12 @@ bool Renderer::Initialize(const RendererCreateInfo& ci)
     // Swap chains created for an existing GL context start with a dummy size
     // on macOS, so always apply the real framebuffer size.
     Resize(ci.Width, ci.Height);
+
+    m_Caps.Query(m_pDevice, m_pSwapChain);
+    m_Caps.Log();
+
+    if (!ci.ShaderDirectory.empty())
+        m_pDevice->GetEngineFactory()->CreateDefaultShaderSourceStreamFactory(ci.ShaderDirectory.c_str(), &m_pShaderFactory);
 
     if (!CreatePBRRenderer())
         return false;
@@ -228,7 +232,7 @@ void Renderer::LoadEnvironment(const std::string& path)
     // pEnvMap is released here; only the precomputed cubemaps are kept.
 }
 
-void Renderer::PrepareModel(SceneModel& model)
+void Renderer::PrepareModel(GltfModel& model)
 {
     model.Bindings = m_PBR->CreateResourceBindings(*model.Model, m_pFrameAttribsCB);
     for (RefCntAutoPtr<IShaderResourceBinding>& pSRB : model.Bindings.MaterialSRB)
@@ -319,7 +323,7 @@ bool Renderer::ResumeSurface(const NativeWindow& window)
     return ok;
 }
 
-void Renderer::Render(Scene& scene, const OrbitCamera& camera)
+void Renderer::BeginFrame(const float4& clearColorLinear)
 {
     if (!HasSurface())
         return;
@@ -331,11 +335,17 @@ void Renderer::Render(Scene& scene, const OrbitCamera& camera)
     // Clear color is specified in linear space. With a non-sRGB back buffer
     // (e.g. WebGL, GL without sRGB framebuffer) encode it like the PBR shader
     // does (PSO_FLAG_CONVERT_OUTPUT_TO_SRGB), so all backends look the same.
-    float4 clearColor{0.05f, 0.06f, 0.08f, 1.0f};
-    if (m_PSOFlags & GLTF_PBR_Renderer::PSO_FLAG_CONVERT_OUTPUT_TO_SRGB)
+    float4 clearColor = clearColorLinear;
+    if (m_Caps.NonSRGBBackBuffer)
         clearColor = LinearToSRGBA(clearColor);
     m_pContext->ClearRenderTarget(pRTV, clearColor.Data(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     m_pContext->ClearDepthStencil(pDSV, CLEAR_DEPTH_FLAG, 1.f, 0, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+}
+
+void Renderer::DrawGltf(GltfModelSet& models, const OrbitCamera& camera, const PbrLighting& lighting, FrameStats& stats)
+{
+    if (!HasSurface() || models.Models().empty())
+        return;
 
     // ---- Per-frame constants: camera, light, renderer parameters ----------
     {
@@ -362,9 +372,9 @@ void Renderer::Render(Scene& scene, const OrbitCamera& camera)
         // Light data immediately follows PBRFrameAttribs in the buffer.
         GLTF::Light light;
         light.Type      = GLTF::Light::TYPE::DIRECTIONAL;
-        light.Intensity = m_LightIntensity;
+        light.Intensity = lighting.Intensity;
         HLSL::PBRLightAttribs* pLights = reinterpret_cast<HLSL::PBRLightAttribs*>(frame + 1);
-        GLTF_PBR_Renderer::WritePBRLightShaderAttribs({&light, nullptr, &m_LightDirection, 1.f}, pLights);
+        GLTF_PBR_Renderer::WritePBRLightShaderAttribs({&light, nullptr, &lighting.Direction, 1.f}, pLights);
 
         HLSL::PBRRendererShaderParameters& params = frame->Renderer;
         m_PBR->SetInternalShaderParameters(params, m_pPrefilteredEnvSRV);
@@ -373,7 +383,7 @@ void Renderer::Render(Scene& scene, const OrbitCamera& camera)
         params.AverageLogLum     = 0.3f;
         params.MiddleGray        = 0.18f;
         params.WhitePoint        = 3.f;
-        params.IBLScale          = float4{1.f};
+        params.IBLScale          = float4{lighting.IBLScale};
         params.HighlightColor    = float4{0.f};
         params.UnshadedColor     = float4{0.f};
         params.PointSize         = 1.f;
@@ -396,12 +406,54 @@ void Renderer::Render(Scene& scene, const OrbitCamera& camera)
     for (GLTF_PBR_Renderer::RenderInfo::ALPHA_MODE_FLAGS alphaModes : passes)
     {
         info.AlphaModes = alphaModes;
-        for (SceneModel& m : scene.Models())
+        for (GltfModel& m : models.Models())
         {
             info.SceneIndex = m.SceneIndex;
             m_PBR->Render(m_pContext, *m.Model, m.Transforms, nullptr, info, &m.Bindings);
         }
     }
+
+    // Each primitive is drawn in exactly one of the two passes.
+    for (const GltfModel& m : models.Models())
+    {
+        stats.DrawCalls += m.DrawCount;
+        stats.Triangles += m.TriangleCount;
+        stats.Instances += m.DrawCount;
+    }
+}
+
+RefCntAutoPtr<IShader> Renderer::CreateShader(const char*             name,
+                                              const char*             filePath,
+                                              SHADER_TYPE             type,
+                                              const char*             entryPoint,
+                                              const ShaderMacroArray& extraMacros) const
+{
+    if (!m_pShaderFactory)
+    {
+        LOG_ERROR_MESSAGE("CreateShader('", filePath, "'): no shader directory configured");
+        return {};
+    }
+
+    std::vector<ShaderMacro> macros;
+    macros.emplace_back("CONVERT_OUTPUT_TO_SRGB", m_Caps.NonSRGBBackBuffer ? "1" : "0");
+    for (Uint32 i = 0; i < extraMacros.Count; ++i)
+        macros.push_back(extraMacros.Elements[i]);
+
+    ShaderCreateInfo sci;
+    sci.Desc.Name                       = name;
+    sci.Desc.ShaderType                 = type;
+    sci.Desc.UseCombinedTextureSamplers = true; // "g_Tex" + "g_Tex_sampler", works on GL/GLES too
+    sci.SourceLanguage                  = SHADER_SOURCE_LANGUAGE_HLSL;
+    sci.FilePath                        = filePath;
+    sci.EntryPoint                      = entryPoint;
+    sci.pShaderSourceStreamFactory      = m_pShaderFactory;
+    sci.Macros                          = ShaderMacroArray{macros.data(), static_cast<Uint32>(macros.size())};
+
+    RefCntAutoPtr<IShader> pShader;
+    m_pDevice->CreateShader(sci, &pShader);
+    if (!pShader)
+        LOG_ERROR_MESSAGE("Failed to compile shader '", filePath, "'");
+    return pShader;
 }
 
 void Renderer::Present()
@@ -470,11 +522,12 @@ void Renderer::Shutdown()
     m_pContext->WaitForIdle();
 
     // Release in reverse order of creation. Models (and their SRBs) are owned
-    // by the Scene, which the Application must clear before calling this.
+    // by scenes, which the Application must destroy before calling this.
     m_pIrradianceSRV.Release();
     m_pPrefilteredEnvSRV.Release();
     m_pFrameAttribsCB.Release();
     m_PBR.reset();
+    m_pShaderFactory.Release();
 
     m_pSwapChain.Release();
     m_pContext.Release();

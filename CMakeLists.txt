@@ -67,17 +67,15 @@ endif()
 # ---------------------------------------------------------------------------
 # Application
 # ---------------------------------------------------------------------------
-set(APP_SOURCES
-    Source/App/Application.cpp
-    Source/App/Application.h
-    Source/Camera/OrbitCamera.cpp
-    Source/Camera/OrbitCamera.h
-    Source/Render/Renderer.cpp
-    Source/Render/Renderer.h
-    Source/Scene/Scene.cpp
-    Source/Scene/Scene.h
-    Source/UI/ImGuiLayer.cpp
-    Source/UI/ImGuiLayer.h
+# Shared (platform-independent) code. Scenes are globbed so a new scene only adds
+# files inside its own Source/Scenes/<Name>/ directory (no shared file edits).
+file(GLOB_RECURSE APP_SOURCES CONFIGURE_DEPENDS
+    Source/App/*.cpp Source/App/*.h
+    Source/Camera/*.cpp Source/Camera/*.h
+    Source/Render/*.cpp Source/Render/*.h
+    Source/Scenes/*.cpp Source/Scenes/*.h
+    Source/Sim/*.cpp Source/Sim/*.h
+    Source/UI/*.cpp Source/UI/*.h
 )
 
 if(PLATFORM_MACOS OR PLATFORM_WIN32 OR PLATFORM_LINUX)

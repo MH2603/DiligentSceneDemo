@@ -1,4 +1,4 @@
-#include "Scene/Scene.h"
+#include "Render/GltfModelSet.h"
 
 #include <algorithm>
 #include <exception>
@@ -7,9 +7,9 @@
 
 using namespace Diligent;
 
-bool Scene::LoadModel(IRenderDevice* pDevice, IDeviceContext* pContext, const std::string& path, bool normalize)
+bool GltfModelSet::LoadModel(IRenderDevice* pDevice, IDeviceContext* pContext, const std::string& path, bool normalize)
 {
-    SceneModel entry;
+    GltfModel entry;
 
     GLTF::ModelCreateInfo modelCI;
     modelCI.FileName = path.c_str();
@@ -48,6 +48,17 @@ bool Scene::LoadModel(IRenderDevice* pDevice, IDeviceContext* pContext, const st
     entry.Model->ComputeTransforms(entry.SceneIndex, entry.Transforms, entry.RootTransform);
     entry.WorldBounds = entry.Model->ComputeBoundingBox(entry.SceneIndex, entry.Transforms);
 
+    for (const GLTF::Node* node : entry.Model->Scenes[entry.SceneIndex].LinearNodes)
+    {
+        if (node->pMesh == nullptr)
+            continue;
+        for (const GLTF::Primitive& prim : node->pMesh->Primitives)
+        {
+            ++entry.DrawCount;
+            entry.TriangleCount += (prim.HasIndices() ? prim.IndexCount : prim.VertexCount) / 3;
+        }
+    }
+
     LOG_INFO_MESSAGE("Loaded '", path, "': ", entry.Model->Meshes.size(), " meshes, ",
                      entry.Model->Materials.size(), " materials, ", entry.Model->GetTextureCount(), " textures");
 
@@ -55,13 +66,19 @@ bool Scene::LoadModel(IRenderDevice* pDevice, IDeviceContext* pContext, const st
     return true;
 }
 
-BoundBox Scene::Bounds() const
+void GltfModel::SetWorldTransform(const float4x4& world)
+{
+    Model->ComputeTransforms(SceneIndex, Transforms, RootTransform * world);
+    WorldBounds = Model->ComputeBoundingBox(SceneIndex, Transforms);
+}
+
+BoundBox GltfModelSet::Bounds() const
 {
     if (m_Models.empty())
         return BoundBox{float3{-0.5f, -0.5f, -0.5f}, float3{0.5f, 0.5f, 0.5f}};
 
     BoundBox result = m_Models.front().WorldBounds;
-    for (const SceneModel& m : m_Models)
+    for (const GltfModel& m : m_Models)
     {
         result.Min = Diligent::min(result.Min, m.WorldBounds.Min);
         result.Max = Diligent::max(result.Max, m.WorldBounds.Max);

@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <emscripten.h>
 #include <emscripten/html5.h>
@@ -159,20 +160,17 @@ void Fail(const char* message)
 
 int main(int argc, char** argv)
 {
-    AppConfig   config;
-    std::string mode = "gl";
-    for (int i = 1; i < argc; ++i)
-    {
-        const std::string arg = argv[i];
-        if (arg == "--mode" && i + 1 < argc)
-            mode = argv[++i];
-        else if (arg == "--no-ui")
-            config.ShowUI = false;
-    }
-    config.UIScale = static_cast<float>(emscripten_get_device_pixel_ratio());
+    AppConfig config;
+    config.AssetRoot = "/Assets/"; // --preload-file mount point
+    config.UIScale   = static_cast<float>(emscripten_get_device_pixel_ratio());
 
-    config.ModelPath          = "/Assets/Models/DamagedHelmet/DamagedHelmet.gltf"; // --preload-file
-    config.EnvironmentMapPath = "/Assets/Textures/papermill.ktx";
+    // Page passes --mode plus ?args=… (shared app flags, see App/AppArgs.h).
+    std::string                    mode = "gl";
+    const std::vector<std::string> rest = ParseAppArgs(std::vector<std::string>(argv + 1, argv + argc), config);
+    for (size_t i = 0; i + 1 < rest.size(); ++i)
+        if (rest[i] == "--mode")
+            mode = rest[i + 1];
+
 
     int width = 0, height = 0;
     ResizeCanvasToWindow(width, height);
@@ -181,7 +179,6 @@ int main(int argc, char** argv)
     rendererCI.Window.pCanvasId   = kCanvas;
     rendererCI.Width              = static_cast<Diligent::Uint32>(width);
     rendererCI.Height             = static_cast<Diligent::Uint32>(height);
-    rendererCI.EnvironmentMapPath = config.EnvironmentMapPath;
     if (mode == "wgpu")
     {
         rendererCI.DeviceType = Diligent::RENDER_DEVICE_TYPE_WEBGPU;

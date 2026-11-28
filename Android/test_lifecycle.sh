@@ -3,6 +3,7 @@
 # a screenshot and the app's log lines.
 #
 #   Android/test_lifecycle.sh <adb-serial> <gl|vk> <out-dir> [--no-rotate]
+#   APP_ARGS="--scene empty" Android/test_lifecycle.sh ...   # shared app flags (intent extra "args")
 #
 # Steps: start -> 1-finger swipe (orbit) -> HOME (surface lost) -> relaunch
 # (surface restored) -> rotate (emulator only) -> BACK (full shutdown).
@@ -13,6 +14,8 @@ SERIAL=$1; MODE=$2; OUT=$3; ROTATE=1
 PKG=com.diligentscenedemo
 ACT=$PKG/android.app.NativeActivity
 ADB=(adb -s "$SERIAL")
+EXTRA=()
+[ -n "${APP_ARGS:-}" ] && EXTRA=(--es args "'$APP_ARGS'") # quoted for the device shell
 mkdir -p "$OUT"
 LOG="$OUT/${MODE}_logcat.txt"
 
@@ -28,12 +31,12 @@ wait_log() { # wait until a regex appears in the log (max $2 seconds)
 "${ADB[@]}" logcat -v time > "$LOG" 2>&1 &
 LOGCAT_PID=$!
 
-mark start;    "${ADB[@]}" shell am start -n $ACT --es mode "$MODE" > /dev/null
+mark start;    "${ADB[@]}" shell am start -n $ACT --es mode "$MODE" ${EXTRA[@]+"${EXTRA[@]}"} > /dev/null
 wait_log "Initialized \(|Failed to initialize" 120; sleep 3; shot 1_start
 mark swipe;    "${ADB[@]}" shell input swipe 300 1200 800 1300 600; sleep 3; shot 2_swiped
 mark home;     "${ADB[@]}" shell input keyevent KEYCODE_HOME
 wait_log "Surface suspended" 20; sleep 2
-mark relaunch; "${ADB[@]}" shell am start -n $ACT --es mode "$MODE" > /dev/null 2>&1
+mark relaunch; "${ADB[@]}" shell am start -n $ACT --es mode "$MODE" ${EXTRA[@]+"${EXTRA[@]}"} > /dev/null 2>&1
 wait_log "Surface resumed|Failed to resume" 20; sleep 3; shot 3_resumed
 if [ $ROTATE = 1 ]; then
     mark rotate; "${ADB[@]}" emu rotate > /dev/null; sleep 6; shot 4_rotated

@@ -1,6 +1,7 @@
 # CLAUDE.md
 
-Static 3D scene viewer on Diligent Engine. NOT a game engine: no ECS, physics, audio, UI framework.
+Multi-scene rendering playground on Diligent Engine (was: static 3D scene viewer). NOT a game engine:
+no ECS, physics, audio, UI framework (ImGui only).
 See README.md for build/run commands and layout.
 
 ## Build & verify
@@ -17,6 +18,20 @@ See README.md for build/run commands and layout.
 - Leaks: `MallocStackLogging=1 leaks --atExit -- ./Build/macos-debug/DiligentSceneDemo --frames 60`
 - Debug builds have Diligent validation on; a SIGTRAP (exit 133) is a Diligent assertion —
   run under `lldb --batch -o run -o bt -- <exe> ...` to see the message.
+
+## Architecture (Docs/M1_DESIGN.md)
+
+- `Application` owns Renderer, ImGuiLayer, OrbitCamera, SceneRegistry, SceneManager (one active `IDemoScene`).
+- A scene lives entirely in `Source/Scenes/<Name>/` (+ `Assets/Shaders/<Name>/`); its factory is declared in
+  `Scenes/SceneFactories.h` and registered in `Scenes/RegisterScenes.cpp`. Sources are globbed: no CMake edits.
+  Start from `Source/Scenes/Empty/EmptyScene.cpp` (custom PSO, cbuffer, parameters, FrameStats).
+- Renderer is scene-agnostic: `BeginFrame` (bind+clear), `DrawGltf` (shared PBR/IBL), `CreateShader` (HLSL from
+  Assets/Shaders with `CONVERT_OUTPUT_TO_SRGB`), `Caps()`. Custom pixel shaders return through
+  `EncodeOutput()` from `Assets/Shaders/Common/Output.fxh`.
+- Parameters: scene owns values, registers them in a `ParameterList`; `OnChange` only sets dirty flags; buffers
+  are rebuilt in `Update`. `--set id=v` / `--set scene.id=v` applies on scene init.
+- Test flags (all platforms): `--scene ID --set ID=V --fixed-dt S --cycle-scenes N --no-ui`
+  (Web: `?args=--scene%20empty`; Android: `APP_ARGS="--scene empty" Android/test_lifecycle.sh …`).
 
 ## Rules
 
