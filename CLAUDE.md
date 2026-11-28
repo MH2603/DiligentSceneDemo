@@ -64,4 +64,9 @@ See README.md for build/run commands and layout.
 
 ## Roadmap
 
-1. macOS GL ✅  2. macOS Vulkan via MoltenVK ✅  3. Web (Emscripten) ✅ WebGL 2 verified; WebGPU built but not yet run in a WebGPU browser  4. Android (NDK, surface recreation)  5. Windows.
+1. macOS GL ✅  2. macOS Vulkan via MoltenVK ✅  3. Web (Emscripten) ✅ WebGL 2 verified; WebGPU built but not yet run in a WebGPU browser  4. Android (NDK, surface recreation) — code committed, emulator verification pending  5. Windows.
+
+Current work: turning the viewer into the multi-scene **Rendering Playground** on branch `playground`.
+Spec: `Docs/ARCHITECTURE.md`. Execution plan, verification commands, agent rules and progress log:
+`Docs/DEVELOPMENT_ROADMAP.md` — read it before starting any playground task; it overrides the spec where
+they differ. Emscripten: `source /Volumes/MH_Kingston/PersonProject/emsdk/emsdk_env.sh` before web builds.
