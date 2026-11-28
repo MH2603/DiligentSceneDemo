@@ -43,9 +43,12 @@ if(APPLE)
     endif()
 endif()
 
-add_subdirectory(External/DiligentCore)
-add_subdirectory(External/DiligentTools)
-add_subdirectory(External/DiligentFX)
+# DEMO_EXTERNAL_DIR lets a git worktree (no submodules checked out) build against the
+# main checkout's External/: -DDEMO_EXTERNAL_DIR=/path/to/main/External
+set(DEMO_EXTERNAL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/External" CACHE PATH "Directory with the Diligent submodules")
+add_subdirectory(${DEMO_EXTERNAL_DIR}/DiligentCore  ${CMAKE_BINARY_DIR}/External/DiligentCore)
+add_subdirectory(${DEMO_EXTERNAL_DIR}/DiligentTools ${CMAKE_BINARY_DIR}/External/DiligentTools)
+add_subdirectory(${DEMO_EXTERNAL_DIR}/DiligentFX    ${CMAKE_BINARY_DIR}/External/DiligentFX)
 
 # ---------------------------------------------------------------------------
 # GLFW (desktop windowing + input only)
@@ -100,9 +103,9 @@ endif()
 
 target_include_directories(DiligentSceneDemo PRIVATE
     Source
-    External/DiligentCore
-    External/DiligentTools
-    External/DiligentFX
+    ${DEMO_EXTERNAL_DIR}/DiligentCore
+    ${DEMO_EXTERNAL_DIR}/DiligentTools
+    ${DEMO_EXTERNAL_DIR}/DiligentFX
 )
 
 target_link_libraries(DiligentSceneDemo PRIVATE
@@ -198,7 +201,7 @@ if(DEMO_BUILD_TESTS)
         set(INSTALL_GTEST          OFF CACHE BOOL "" FORCE)
         set(BUILD_GMOCK            OFF CACHE BOOL "" FORCE)
         set(gtest_force_shared_crt ON  CACHE BOOL "" FORCE)
-        add_subdirectory(External/DiligentCore/ThirdParty/googletest EXCLUDE_FROM_ALL)
+        add_subdirectory(${DEMO_EXTERNAL_DIR}/DiligentCore/ThirdParty/googletest ${CMAKE_BINARY_DIR}/googletest EXCLUDE_FROM_ALL)
     endif()
 
     # Simulation code is compiled into the tests directly: it must not depend
