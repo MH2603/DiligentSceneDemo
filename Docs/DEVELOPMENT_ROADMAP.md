@@ -72,8 +72,8 @@ Android/test_lifecycle.sh emulator-5554 gl $S/android && Android/test_lifecycle.
 
 # Leaks / stability
 MallocStackLogging=1 leaks --atExit -- ./Build/macos-debug/DiligentSceneDemo --frames 60
-# Unit tests (from M6)
-ctest --preset macos-debug --output-on-failure
+# Unit tests (DemoTests: GoogleTest, globs Tests/**/*.cpp + Source/Sim/**)
+cmake --build --preset macos-debug --target DemoTests && ctest --test-dir Build/macos-debug --output-on-failure
 ```
 
 **Test-harness flags added in M1/M2** (desktop; Web gets the same via URL query, Android via intent extras

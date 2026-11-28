@@ -183,3 +183,33 @@ else()
         COMMENT "Copying assets"
     )
 endif()
+
+# ---------------------------------------------------------------------------
+# Unit tests (desktop only): pure CPU logic (Source/Sim, …) with GoogleTest from
+# DiligentCore/ThirdParty. Tests live in Tests/<Area>/*.cpp and are globbed.
+#   cmake --build --preset macos-debug --target DemoTests && ctest --test-dir Build/macos-debug
+# ---------------------------------------------------------------------------
+if(PLATFORM_MACOS OR PLATFORM_WIN32 OR PLATFORM_LINUX)
+    option(DEMO_BUILD_TESTS "Build unit tests" ON)
+endif()
+if(DEMO_BUILD_TESTS)
+    if(NOT TARGET gtest)
+        set(INSTALL_GTEST          OFF CACHE BOOL "" FORCE)
+        set(BUILD_GMOCK            OFF CACHE BOOL "" FORCE)
+        set(gtest_force_shared_crt ON  CACHE BOOL "" FORCE)
+        add_subdirectory(External/DiligentCore/ThirdParty/googletest EXCLUDE_FROM_ALL)
+    endif()
+
+    # Simulation code is compiled into the tests directly: it must not depend
+    # on Diligent or platform code (Docs/ARCHITECTURE.md §3.2 rule 3).
+    file(GLOB_RECURSE TEST_SOURCES CONFIGURE_DEPENDS Tests/*.cpp Tests/*.h Source/Sim/*.cpp Source/Sim/*.h)
+    add_executable(DemoTests ${TEST_SOURCES})
+    target_include_directories(DemoTests PRIVATE Source)
+    target_link_libraries(DemoTests PRIVATE gtest_main)
+    if(NOT MSVC)
+        target_compile_options(DemoTests PRIVATE -Wall -Wextra)
+    endif()
+
+    enable_testing()
+    add_test(NAME DemoTests COMMAND DemoTests)
+endif()
