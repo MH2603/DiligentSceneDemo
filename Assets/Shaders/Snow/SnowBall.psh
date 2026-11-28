@@ -1,0 +1,22 @@
+#include "Common/Output.fxh"
+#include "Snow/SnowCommon.fxh"
+
+struct PSInput
+{
+    float4 Pos      : SV_POSITION;
+    float3 WorldPos : WORLD_POS;
+    float3 Normal   : NORMAL;
+};
+
+float4 main(in PSInput PSIn) : SV_Target
+{
+    float3 n   = normalize(PSIn.Normal);
+    float3 L   = g_LightDir.xyz;
+    float3 V   = normalize(g_CameraPos.xyz - PSIn.WorldPos);
+    float3 H   = normalize(L + V);
+    float3 alb = float3(0.75, 0.10, 0.07);
+    float3 col = alb * (float3(1.0, 0.95, 0.88) * 1.05 * saturate(dot(n, L)) + float3(0.30, 0.37, 0.50) * (0.6 + 0.4 * n.y));
+    col += float3(0.6, 0.6, 0.6) * pow(saturate(dot(n, H)), 48.0);
+    col = ApplyFog(col, PSIn.WorldPos);
+    return EncodeOutput(float4(col, 1.0));
+}

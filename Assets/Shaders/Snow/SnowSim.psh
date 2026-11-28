@@ -1,0 +1,46 @@
+// Heightmap ping-pong update: reads the previous state, writes the new one.
+//   1. recovery: compression decreases by a fixed amount (Recovery Speed * dt, quantized on the CPU
+//      so it is exactly representable in the target format),
+//   2. stamp: the sphere's footprint, swept along the segment it moved this frame (no gaps at speed).
+// Texels are addressed with SV_Position on both read (Load) and write, and the texel's UV is derived
+// from SV_Position too: SV_Position and Load() use the same texel origin on every backend, so this
+// pass never needs a Y flip (GL's bottom-left gl_FragCoord matches GL's texel row order).
+#include "Snow/SnowCommon.fxh"
+
+Texture2D g_Prev;
+
+struct PSInput
+{
+    float4 Pos : SV_POSITION;
+};
+
+float4 main(in PSInput PSIn) : SV_Target
+{
+    int2  texel = int2(PSIn.Pos.xy);
+    float c     = g_Prev.Load(int3(texel, 0)).r;
+
+    c = max(c - g_StampB.w, 0.0);
+
+    if (g_StampB.z > 0.5)
+    {
+        float2 uv = PSIn.Pos.xy * g_Snow.y;
+        float2 w  = g_Field.xy + uv * g_Field.z;
+        float2 a  = g_StampA.xy;
+        float2 ab = g_StampB.xy - a;
+        float  t  = saturate(dot(w - a, ab) / max(dot(ab, ab), 1e-8));
+        float  d  = length(w - (a + ab * t));
+        float  r  = g_StampA.z;
+        // Soft shoulder around the imprint (snow pushed aside / loosened): keeps the rim smooth on
+        // the displaced grid, which is coarser than the heightmap.
+        c = max(c, g_StampA.w * 0.3 * (1.0 - smoothstep(0.55 * r, 1.5 * r, d)));
+        if (d < r)
+        {
+            // Sphere bottom pressed to compression g_StampA.w at its centre; elsewhere it is higher
+            // by r - sqrt(r^2 - d^2) metres.
+            float lift   = r - sqrt(max(r * r - d * d, 0.0));
+            float imprint = g_StampA.w - lift / g_Snow.x;
+            c = max(c, saturate(imprint));
+        }
+    }
+    return float4(c, c, c, 1.0);
+}
