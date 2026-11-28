@@ -52,6 +52,13 @@ See README.md for build/run commands and layout.
   (pixels, ImGuiKey values). The app gives them to ImGui first and to the viewport only if ImGui doesn't want them.
   Don't add per-platform gesture logic beyond pinch-zoom.
 
+## Parallel agents (worked well)
+
+- Create worktrees yourself from `playground` (`git worktree add .claude/worktrees/<n> -b scene/<n> playground`);
+  the Agent tool's own isolation starts from an old commit without submodules. Leave the empty `External/*` dirs and
+  configure with `-DDEMO_EXTERNAL_DIR=<main checkout>/External`. Agents commit only their own dirs; the main session
+  re-verifies and merges. Only the main session uses the emulator and Safari.
+
 ## Diligent gotchas found so far
 
 - Don't include `<mach-o/dyld.h>` (or `<mach-o/loader.h>`) in TUs that include Diligent headers:
@@ -72,6 +79,9 @@ See README.md for build/run commands and layout.
 - GL on macOS: `ISwapChain::Present()` must NOT be called (platform does `glfwSwapBuffers`), and the
   swap chain starts at a dummy 1024x768 — always `Resize()` after creation.
 - Sheen prefiltered env map requires `EnableSheen`; we don't enable it.
+- glslang (HLSL→SPIR-V) asserts on `Load()` from an untyped `Texture2D`: declare `Texture2D<float4>`.
+- Diligent's glTF loader creates textures as `Texture2DArray`; check `TextureDim` before binding to a custom shader.
+- glTF characters face −Z after our Z-mirror root transform.
 - GPU timing uses timestamp queries (`DurationQueryHelper`). macOS GL reports support but returns 0 → treated as
   n/a; Safari WebGL has none. Vulkan (macOS, Android) works.
 - Coordinate conventions: Diligent is left-handed, row-vector (`v * M`). glTF→Diligent uses a Z mirror

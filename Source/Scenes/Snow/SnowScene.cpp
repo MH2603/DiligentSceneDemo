@@ -162,7 +162,8 @@ public:
         OrbitCamera& cam = *m_Ctx->Camera;
         cam.SetTarget(float3{0, kSnowDepth, 0});
         cam.SetDistanceRange(2.0f, 40.0f);
-        cam.SetDefaultDistance(13.0f);
+        cam.SetDefaultOrientation(0.6f, 0.5f); // high enough to see the trails
+        cam.SetDefaultDistance(14.0f);
         cam.Reset();
     }
 

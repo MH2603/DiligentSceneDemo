@@ -136,7 +136,8 @@ public:
         OrbitCamera& cam = *m_Ctx->Camera;
         cam.SetTarget(float3{0.0f, -0.2f, 0.0f});
         cam.SetDistanceRange(2.5f, 30.0f);
-        cam.SetDefaultDistance(10.5f);
+        cam.SetDefaultOrientation(0.6f, 0.62f); // look down into the river
+        cam.SetDefaultDistance(11.5f);
         cam.Reset();
         m_Time = 0.0;
     }

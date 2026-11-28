@@ -181,11 +181,14 @@ elseif(PLATFORM_ANDROID)
     # Assets are packaged into the APK by Gradle (Android/app/build.gradle).
 else()
     # Copy assets next to the executable so it runs from any working directory.
-    add_custom_command(TARGET DiligentSceneDemo POST_BUILD
+    # A target that runs on every build (not POST_BUILD): shader-only edits must
+    # reach Build/*/Assets even when the executable doesn't relink.
+    add_custom_target(DemoAssets ALL
         COMMAND ${CMAKE_COMMAND} -E copy_directory
                 ${CMAKE_CURRENT_SOURCE_DIR}/Assets $<TARGET_FILE_DIR:DiligentSceneDemo>/Assets
         COMMENT "Copying assets"
     )
+    add_dependencies(DiligentSceneDemo DemoAssets)
 endif()
 
 # ---------------------------------------------------------------------------

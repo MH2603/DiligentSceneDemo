@@ -137,9 +137,6 @@ public:
         // Wind time advances with the speed (no phase jump when the speed changes) and freezes when off.
         if (m_WindEnabled)
             m_WindTime += static_cast<double>(t.Delta) * m_WindSpeed;
-#ifndef NDEBUG
-        DebugParamSweep(t.Index);
-#endif
     }
 
     void Render(FrameStats& stats) override
@@ -347,33 +344,6 @@ private:
                          m_InstanceBufferCreations, ")");
     }
 
-#ifndef NDEBUG
-    // Verification aid (Debug builds only): GRASS_PARAM_SWEEP=1 changes parameters at runtime
-    // through the same path as the UI (ParameterList::SetFromString), to show in the log that
-    // uniform changes create no PSOs/buffers and that only a larger count grows the buffer.
-    void DebugParamSweep(uint64_t frame)
-    {
-        static const bool enabled = std::getenv("GRASS_PARAM_SWEEP") != nullptr;
-        if (!enabled || frame < 10 || frame > 50)
-            return;
-        const float k = static_cast<float>(frame - 10) / 40.0f;
-        m_Params.SetFromString("height", std::to_string(0.5f + k));
-        m_Params.SetFromString("wind_strength", std::to_string(1.5f * k));
-        m_Params.SetFromString("wind_speed", std::to_string(0.5f + 2.0f * k));
-        m_Params.SetFromString("bend", std::to_string(2.0f - k));
-        m_Params.SetFromString("radius", std::to_string(1.0f + 3.0f * k));
-        m_Params.SetFromString("wind", frame % 2 ? "true" : "false");
-        if (frame == 20)
-            m_Params.SetFromString("count", "4000"); // shrink: no new buffer
-        if (frame == 30)
-            m_Params.SetFromString("count", "8000"); // still within capacity
-        if (frame == 40)
-            m_Params.SetFromString("count", "30000"); // grow: one new buffer
-        if (frame == 50)
-            LOG_INFO_MESSAGE("[Grass] sweep done: PSO creations ", m_PsoCreations, ", instance buffer creations ",
-                             m_InstanceBufferCreations);
-    }
-#endif
 
     DemoSceneContext* m_Ctx = nullptr;
     ParameterList     m_Params;
