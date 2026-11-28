@@ -23,6 +23,10 @@
 #include "TextureLoader/interface/Image.h"
 #include "Primitives/interface/DataBlob.h"
 #include "PBR/interface/GLTF_PBR_Renderer.hpp"
+#if PLATFORM_ANDROID && DEMO_HAS_GL
+#    include <EGL/egl.h>
+#    include "Graphics/GraphicsEngineOpenGL/interface/RenderDeviceGLES.h"
+#endif
 
 #include "Camera/OrbitCamera.h"
 #include "Scene/Scene.h"
@@ -71,6 +75,10 @@ bool Renderer::Initialize(const RendererCreateInfo& ci)
 bool Renderer::CreateDevice(const RendererCreateInfo& ci)
 {
     SwapChainDesc scDesc; // defaults: RGBA8_UNORM_SRGB color, D32_FLOAT depth
+    // Let the compositor handle display rotation, so the projection never
+    // needs a pre-rotation matrix (Android Vulkan would otherwise pick one).
+    scDesc.PreTransform = SURFACE_TRANSFORM_IDENTITY;
+    m_DeviceType        = ci.DeviceType;
 
     switch (ci.DeviceType)
     {
@@ -135,6 +143,8 @@ bool Renderer::CreateDevice(const RendererCreateInfo& ci)
         LOG_ERROR_MESSAGE("Failed to create Diligent render device / swap chain");
         return false;
     }
+
+    m_SwapChainDesc = m_pSwapChain->GetDesc();
 
     const RenderDeviceInfo& info = m_pDevice->GetDeviceInfo();
     LOG_INFO_MESSAGE("Render device: ", GetRenderDeviceTypeString(info.Type), " ", info.APIVersion.Major, ".", info.APIVersion.Minor);
@@ -230,13 +240,14 @@ void Renderer::PrepareModel(SceneModel& model)
 
 void Renderer::Resize(Uint32 width, Uint32 height)
 {
-    if (m_pSwapChain && width > 0 && height > 0)
-        m_pSwapChain->Resize(width, height);
+    if (HasSurface() && ((width > 0 && height > 0) || (width == 0 && height == 0)))
+        m_pSwapChain->Resize(width, height, SURFACE_TRANSFORM_IDENTITY);
 }
 
 float Renderer::AspectRatio() const
 {
-    const SwapChainDesc& d = m_pSwapChain->GetDesc();
+    // Swap chain may be gone while the app is paused (mobile).
+    const SwapChainDesc& d = m_pSwapChain ? m_pSwapChain->GetDesc() : m_SwapChainDesc;
     return d.Height > 0 ? static_cast<float>(d.Width) / static_cast<float>(d.Height) : 1.0f;
 }
 
@@ -245,8 +256,69 @@ bool Renderer::IsNegativeOneToOneZ() const
     return m_pDevice->GetDeviceInfo().NDC.MinZ == -1;
 }
 
+void Renderer::SuspendSurface()
+{
+    if (!m_pDevice || m_SurfaceSuspended)
+        return;
+    m_pContext->Flush();
+    m_pContext->WaitForIdle();
+#if DEMO_HAS_VULKAN
+    if (m_DeviceType == RENDER_DEVICE_TYPE_VULKAN)
+        m_pSwapChain.Release(); // the VkSurface belongs to the dying window
+#endif
+#if PLATFORM_ANDROID && DEMO_HAS_GL
+    if (m_DeviceType == RENDER_DEVICE_TYPE_GL)
+    {
+        // Destroys the EGL surface; the context (and all GL objects) stay alive.
+        const EGLDisplay display = eglGetCurrentDisplay();
+        if (RefCntAutoPtr<IRenderDeviceGLES> pGLES{m_pDevice, IID_RenderDeviceGLES})
+            pGLES->Suspend();
+        // Diligent's Suspend() rebinds the context with no surface, which fails
+        // silently without EGL_KHR_surfaceless_context (e.g. the emulator); the
+        // destroyed surface then stays current and Resume() re-attaches to it,
+        // so every eglSwapBuffers fails. Unbinding the context always works,
+        // and Resume() creates a new surface and makes the context current again.
+        if (display != EGL_NO_DISPLAY)
+            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    }
+#endif
+    m_SurfaceSuspended = true;
+    LOG_INFO_MESSAGE("Surface suspended");
+}
+
+bool Renderer::ResumeSurface(const NativeWindow& window)
+{
+    if (!m_pDevice || !m_SurfaceSuspended)
+        return HasSurface();
+
+    bool ok = false;
+#if DEMO_HAS_VULKAN
+    if (m_DeviceType == RENDER_DEVICE_TYPE_VULKAN)
+    {
+        GetEngineFactoryVk()->CreateSwapChainVk(m_pDevice, m_pContext, m_SwapChainDesc, window, &m_pSwapChain);
+        ok = m_pSwapChain != nullptr;
+    }
+#endif
+#if PLATFORM_ANDROID && DEMO_HAS_GL
+    if (m_DeviceType == RENDER_DEVICE_TYPE_GL)
+    {
+        RefCntAutoPtr<IRenderDeviceGLES> pGLES{m_pDevice, IID_RenderDeviceGLES};
+        ok = pGLES && pGLES->Resume(static_cast<ANativeWindow*>(window.pAWindow)) == EGL_SUCCESS;
+    }
+#endif
+    (void)window;
+    m_SurfaceSuspended = !ok;
+    if (ok)
+        Resize(0, 0);
+    LOG_INFO_MESSAGE(ok ? "Surface resumed" : "Failed to resume surface");
+    return ok;
+}
+
 void Renderer::Render(Scene& scene, const OrbitCamera& camera)
 {
+    if (!HasSurface())
+        return;
+
     ITextureView* pRTV = m_pSwapChain->GetCurrentBackBufferRTV();
     ITextureView* pDSV = m_pSwapChain->GetDepthBufferDSV();
     m_pContext->SetRenderTargets(1, &pRTV, pDSV, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
@@ -329,7 +401,7 @@ void Renderer::Render(Scene& scene, const OrbitCamera& camera)
 
 void Renderer::Present()
 {
-    if (!m_PlatformPresents)
+    if (!m_PlatformPresents && HasSurface())
         m_pSwapChain->Present();
 }
 

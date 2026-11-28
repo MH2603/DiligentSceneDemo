@@ -25,7 +25,11 @@ public:
     void Shutdown();
 
     void Frame(double elapsedSeconds);
-    void Resize(Diligent::Uint32 width, Diligent::Uint32 height);
+    void Resize(Diligent::Uint32 width, Diligent::Uint32 height); // 0,0 = re-query surface
+
+    // Mobile lifecycle (Android): window destroyed / recreated.
+    void OnSurfaceLost() { m_Renderer.SuspendSurface(); }
+    bool OnSurfaceRestored(const Diligent::NativeWindow& window) { return m_Renderer.ResumeSurface(window); }
 
     // Input, already translated by the platform layer.
     void OnOrbit(float dxPixels, float dyPixels) { m_Camera.Orbit(dxPixels, dyPixels); }

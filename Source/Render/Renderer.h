@@ -50,7 +50,15 @@ public:
     bool Initialize(const RendererCreateInfo& ci);
     void Shutdown();
 
+    // width = height = 0: re-query the surface size (Android has no reliable
+    // resize events, so the platform calls this every frame).
     void Resize(Diligent::Uint32 width, Diligent::Uint32 height);
+
+    // Mobile lifecycle: the OS destroys the window when the app is paused.
+    // GPU resources (models, textures, PSOs) survive; only the surface goes.
+    void SuspendSurface();
+    bool ResumeSurface(const Diligent::NativeWindow& window);
+    bool HasSurface() const { return m_pSwapChain != nullptr && !m_SurfaceSuspended; }
 
     // Creates SRBs for a freshly loaded model and binds IBL textures.
     void PrepareModel(SceneModel& model);
@@ -88,4 +96,8 @@ private:
     float            m_LightIntensity = 3.0f;
 
     bool m_PlatformPresents = false;
+    bool m_SurfaceSuspended = false;
+
+    Diligent::RENDER_DEVICE_TYPE m_DeviceType = Diligent::RENDER_DEVICE_TYPE_UNDEFINED;
+    Diligent::SwapChainDesc      m_SwapChainDesc; // kept to recreate the swap chain
 };

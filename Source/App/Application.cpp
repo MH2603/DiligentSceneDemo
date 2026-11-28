@@ -28,7 +28,7 @@ bool Application::Initialize(const RendererCreateInfo& rendererCI, const AppConf
 
 void Application::Frame(double /*elapsedSeconds*/)
 {
-    if (!m_Initialized)
+    if (!m_Initialized || !m_Renderer.HasSurface())
         return;
 
     m_Camera.Update(m_Renderer.AspectRatio(), m_Renderer.IsNegativeOneToOneZ());

@@ -72,5 +72,10 @@ void OrbitCamera::Update(float aspectRatio, bool negativeOneToOneZ)
     // Keep near/far proportional to distance for good depth precision.
     m_NearZ = std::max(m_Distance * 0.01f, 0.001f);
     m_FarZ  = m_Distance * 100.0f;
-    m_Proj  = float4x4::Projection(m_FovY, aspectRatio, m_NearZ, m_FarZ, negativeOneToOneZ);
+    // Portrait screens (phones): keep the *horizontal* FOV at least m_FovY,
+    // otherwise the framed model gets cropped at the sides.
+    float fovY = m_FovY;
+    if (aspectRatio > 0 && aspectRatio < 1)
+        fovY = 2.0f * std::atan(std::tan(m_FovY * 0.5f) / aspectRatio);
+    m_Proj = float4x4::Projection(fovY, aspectRatio, m_NearZ, m_FarZ, negativeOneToOneZ);
 }

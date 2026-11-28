@@ -85,11 +85,18 @@ if(PLATFORM_MACOS OR PLATFORM_WIN32 OR PLATFORM_LINUX)
     endif()
 elseif(PLATFORM_WEB)
     list(APPEND APP_SOURCES Source/Platform/Web/MainWeb.cpp)
+elseif(PLATFORM_ANDROID)
+    list(APPEND APP_SOURCES Source/Platform/Android/MainAndroid.cpp)
 else()
     message(FATAL_ERROR "Platform not implemented yet.")
 endif()
 
-add_executable(DiligentSceneDemo ${APP_SOURCES})
+if(PLATFORM_ANDROID)
+    # Loaded by NativeActivity (android.app.lib_name = DiligentSceneDemo).
+    add_library(DiligentSceneDemo SHARED ${APP_SOURCES})
+else()
+    add_executable(DiligentSceneDemo ${APP_SOURCES})
+endif()
 
 target_include_directories(DiligentSceneDemo PRIVATE
     Source
@@ -130,6 +137,13 @@ if(WEBGPU_SUPPORTED)
     target_compile_definitions(DiligentSceneDemo PRIVATE DEMO_HAS_WEBGPU=1)
 endif()
 
+if(PLATFORM_ANDROID)
+    # native_app_glue target comes from DiligentTools/NativeApp/Android.
+    target_link_libraries(DiligentSceneDemo PRIVATE native_app_glue android log EGL)
+    # Keep the glue's entry point; nothing else references it.
+    target_link_options(DiligentSceneDemo PRIVATE "-u" "ANativeActivity_onCreate")
+endif()
+
 if(MSVC)
     target_compile_options(DiligentSceneDemo PRIVATE /W4)
 else()
@@ -158,6 +172,8 @@ if(PLATFORM_WEB)
                 $<TARGET_FILE_DIR:DiligentSceneDemo>
         COMMENT "Copying web shell"
     )
+elseif(PLATFORM_ANDROID)
+    # Assets are packaged into the APK by Gradle (Android/app/build.gradle).
 else()
     # Copy assets next to the executable so it runs from any working directory.
     add_custom_command(TARGET DiligentSceneDemo POST_BUILD
