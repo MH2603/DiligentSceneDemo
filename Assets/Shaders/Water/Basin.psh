@@ -1,0 +1,28 @@
+// Lambert + hemispherical ambient, with the riverbed darkened and tinted by depth
+// (light attenuated through the water column; the water pass blends on top).
+#include "Common/Output.fxh"
+#include "Water/WaterCommon.fxh"
+
+struct PSInput
+{
+    float4 Pos      : SV_POSITION;
+    float3 WorldPos : WORLD_POS;
+    float3 Normal   : NORMAL;
+    float3 Color    : COLOR0;
+};
+
+float4 main(in PSInput PSIn) : SV_Target
+{
+    float3 N       = normalize(PSIn.Normal);
+    float3 L       = -g_LightDir.xyz;
+    float  NdotL   = saturate(dot(N, L));
+    float3 ambient = lerp(float3(0.10, 0.09, 0.08), float3(0.30, 0.36, 0.45), N.y * 0.5 + 0.5);
+    float3 color   = PSIn.Color * (ambient + NdotL * g_LightDir.w * 0.32);
+
+    // Under water: light is absorbed on the way down, shifted towards the water color.
+    float depth = max(-PSIn.WorldPos.y, 0.0);
+    float3 absorb = exp(-depth * (2.2 - 1.6 * g_WaterColor.rgb));
+    color *= lerp(float3(1.0, 1.0, 1.0), absorb, saturate(depth * 8.0));
+
+    return EncodeOutput(float4(color, 1.0));
+}
