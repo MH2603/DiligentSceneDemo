@@ -99,6 +99,13 @@ public:
 
     const GraphicsCapabilities& Caps() const { return m_Caps; }
 
+    // Shared image-based lighting (precomputed from the environment map), for custom
+    // shaders that want reflections/ambient consistent with the PBR scenes.
+    // Prefiltered: cube map, roughness in mips (mip 0 = mirror). Irradiance: diffuse cube.
+    Diligent::ITextureView* PrefilteredEnvironmentSRV() const { return m_pPrefilteredEnvSRV; }
+    Diligent::ITextureView* IrradianceSRV() const { return m_pIrradianceSRV; }
+    PbrLighting             DefaultLighting() const { return PbrLighting{}; }
+
     // GPU frame timing with timestamp queries (when Caps().TimestampQueries).
     // Results arrive a few frames late; LastGpuFrameMs() < 0 means not available.
     void   BeginGpuTiming();
