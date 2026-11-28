@@ -64,6 +64,7 @@ python3 Build/web-release/serve.py --dir Build/web-release --port 8765 --report-
 open -a Safari "http://localhost:8765/?api=webgl&report=1"   # read $S/r/webgl.png + webgl-ready.json
 
 # Android (emulator DiligentSceneDemo_API34 = emulator-5554)
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 cd Android && ./gradlew assembleDebug && adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
 Android/test_lifecycle.sh emulator-5554 gl $S/android && Android/test_lifecycle.sh emulator-5554 vk $S/android
 
@@ -242,3 +243,4 @@ Report: files changed, verification commands + results, screenshot paths, metric
 | Date | Phase | Result | Commit |
 |---|---|---|---|
 | 2026-11-28 | Setup | Android WIP committed on main; `playground` branch; spec moved to Docs/ARCHITECTURE.md; this roadmap | fb4e7f0, 6a86701 |
+| 2026-11-28 | P0 Android | APK builds (JDK 17); lifecycle test GL + VK on emulator API 34: 0 errors, 0 crashes; screenshots correct at start/orbit/resume/rotate. No code changes needed. | (this commit) |

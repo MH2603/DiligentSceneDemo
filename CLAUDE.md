@@ -62,9 +62,13 @@ See README.md for build/run commands and layout.
 - WebGPU on the Web allows only 16 textures per shader: keep extra PBR extensions (iridescence,
   transmission, …) off, as now.
 
+- Android build: Gradle needs JDK 17 — `export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home`
+  (system `java` is 1.8). Verify with `Android/test_lifecycle.sh emulator-5554 gl|vk <scratch>` and look at
+  the per-step PNGs. Emulator GLES logs `Failed to enable debug messages` / `GL_MAX_ELEMENT_INDEX` errors: harmless.
+
 ## Roadmap
 
-1. macOS GL ✅  2. macOS Vulkan via MoltenVK ✅  3. Web (Emscripten) ✅ WebGL 2 verified; WebGPU built but not yet run in a WebGPU browser  4. Android (NDK, surface recreation) — code committed, emulator verification pending  5. Windows.
+1. macOS GL ✅  2. macOS Vulkan via MoltenVK ✅  3. Web (Emscripten) ✅ WebGL 2 verified; WebGPU built but not yet run in a WebGPU browser  4. Android ✅ GLES + Vulkan verified on emulator (lifecycle test)  5. Windows.
 
 Current work: turning the viewer into the multi-scene **Rendering Playground** on branch `playground`.
 Spec: `Docs/ARCHITECTURE.md`. Execution plan, verification commands, agent rules and progress log:

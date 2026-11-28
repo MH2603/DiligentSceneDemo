@@ -7,7 +7,7 @@ glTF 2.0 assets, PBR materials with image-based lighting, orbit camera.
 |---|---|---|
 | macOS   | ✅ working | Vulkan (MoltenVK, default) · OpenGL 4.1 |
 | Windows | planned | D3D11/D3D12/Vulkan |
-| Android | planned | GLES / Vulkan |
+| Android | ✅ verified on emulator (API 34, arm64), incl. pause/resume + rotation | GLES 3 · Vulkan |
 | Web     | ✅ WebGL 2 verified (Safari 18.3) · WebGPU builds, not yet run | WebGL 2 · WebGPU |
 
 ## Prerequisites (macOS)
@@ -99,6 +99,28 @@ python3 Build/web-release/serve.py --dir Build/web-release --port 8000
   `http://localhost:8000/?api=webgl&report=1` in any browser (e.g. `open -a Safari "<url>"`). After 30
   frames the page POSTs its state, console log and a PNG of the frame; they land in `out/`.
 
+## Android
+
+Prerequisites: Android SDK with NDK **30.0.16248370** and CMake 3.31.6 (SDK Manager), **JDK 17**
+(`brew install openjdk@17`; the system Java 8 is too old for the Android Gradle plugin).
+
+```sh
+cd Android
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+./gradlew assembleDebug                       # builds the same top-level CMake project, arm64-v8a
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n com.diligentscenedemo/android.app.NativeActivity --es mode vk   # or gl
+```
+
+`Assets/` is packaged as the APK assets root. One-finger drag orbits, pinch zooms.
+
+Lifecycle test (start → swipe → HOME → relaunch → rotate → BACK; screenshots + logcat per step,
+exit 0 if no errors/crashes):
+
+```sh
+Android/test_lifecycle.sh emulator-5554 gl out/ && Android/test_lifecycle.sh emulator-5554 vk out/
+```
+
 ## Layout
 
 ```
@@ -111,6 +133,8 @@ Source/
     Desktop/  MainGLFW.cpp  – window, GL context, input, main loop (only file using GLFW)
               MetalLayer.mm – macOS: backs the window with a CAMetalLayer for Vulkan/MoltenVK
     Web/      MainWeb.cpp   – canvas, browser events, requestAnimationFrame loop
+    Android/  MainAndroid.cpp – NativeActivity loop, touch input, surface loss/restore
+Android/      Gradle project (APK packaging, assets) + test_lifecycle.sh
 Web/          index.html (API picker, WebGPU device pre-creation), serve.py (COOP/COEP dev server)
 Assets/       models + environment map (see Assets/CREDITS.md)
 External/     DiligentCore, DiligentTools, DiligentFX (submodules)
