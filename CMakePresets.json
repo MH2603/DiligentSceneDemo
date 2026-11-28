@@ -1,0 +1,87 @@
+{
+    "version": 6,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 22,
+        "patch": 1
+    },
+    "configurePresets": [
+        {
+            "name": "macos-base",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/Build/${presetName}",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Darwin"
+            },
+            "cacheVariables": {
+                "CMAKE_OSX_ARCHITECTURES": "arm64",
+                "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0",
+                "DILIGENT_NO_FORMAT_VALIDATION": "ON"
+            }
+        },
+        {
+            "name": "macos-debug",
+            "inherits": "macos-base",
+            "displayName": "macOS Debug (Vulkan + OpenGL)",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
+        },
+        {
+            "name": "macos-release",
+            "inherits": "macos-base",
+            "displayName": "macOS Release (Vulkan + OpenGL)",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release"
+            }
+        },
+        {
+            "name": "web-base",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/Build/${presetName}",
+            "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+            "cacheVariables": {
+                "DILIGENT_NO_FORMAT_VALIDATION": "ON"
+            }
+        },
+        {
+            "name": "web-debug",
+            "inherits": "web-base",
+            "displayName": "Web Debug (WebGL 2 + WebGPU)",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "DILIGENT_EMSCRIPTEN_STRIP_DEBUG_INFO": "ON"
+            }
+        },
+        {
+            "name": "web-release",
+            "inherits": "web-base",
+            "displayName": "Web Release (WebGL 2 + WebGPU)",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "macos-debug",
+            "configurePreset": "macos-debug"
+        },
+        {
+            "name": "macos-release",
+            "configurePreset": "macos-release"
+        },
+        {
+            "name": "web-debug",
+            "configurePreset": "web-debug"
+        },
+        {
+            "name": "web-release",
+            "configurePreset": "web-release"
+        }
+    ]
+}

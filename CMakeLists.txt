@@ -1,0 +1,168 @@
+cmake_minimum_required(VERSION 3.22.1)
+
+project(DiligentSceneDemo LANGUAGES C CXX)
+if(APPLE)
+    enable_language(OBJC OBJCXX) # OBJC for GLFW (.m), OBJCXX for Platform/Desktop/MetalLayer.mm
+endif()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# ---------------------------------------------------------------------------
+# Diligent Engine (git submodules in External/)
+# ---------------------------------------------------------------------------
+# Only what we use: Core (device), Tools (glTF/texture loading), FX (PBR renderer).
+set(DILIGENT_BUILD_SAMPLES             OFF CACHE BOOL "" FORCE)
+set(DILIGENT_BUILD_TESTS               OFF CACHE BOOL "" FORCE)
+set(DILIGENT_NO_ARCHIVER               ON  CACHE BOOL "" FORCE)
+set(DILIGENT_NO_RENDER_STATE_PACKAGER  ON  CACHE BOOL "" FORCE)
+set(DILIGENT_INSTALL_CORE              OFF CACHE BOOL "" FORCE)
+set(DILIGENT_INSTALL_TOOLS             OFF CACHE BOOL "" FORCE)
+set(DILIGENT_INSTALL_FX                OFF CACHE BOOL "" FORCE)
+if(APPLE)
+    # Metal backend requires a commercial license.
+    set(DILIGENT_NO_METAL ON CACHE BOOL "" FORCE)
+    # Vulkan runs on top of Metal through MoltenVK (Apache 2.0, no license needed).
+    # The loader is found at runtime (dlopen) via the executable's rpath.
+    option(DEMO_MACOS_VULKAN "Build Vulkan backend on macOS (needs MoltenVK + Vulkan loader)" ON)
+    if(DEMO_MACOS_VULKAN)
+        find_library(DEMO_VULKAN_LOADER NAMES vulkan vulkan.1
+            HINTS "$ENV{VULKAN_SDK}/lib" "$ENV{VULKAN_SDK}/macOS/lib" /opt/homebrew/lib /usr/local/lib
+            NO_DEFAULT_PATH)
+        if(NOT DEMO_VULKAN_LOADER)
+            message(FATAL_ERROR
+                "Vulkan loader (libvulkan.dylib) not found. Install it with "
+                "'brew install molten-vk vulkan-loader', set VULKAN_SDK, or configure with -DDEMO_MACOS_VULKAN=OFF.")
+        endif()
+        get_filename_component(DEMO_VULKAN_LIB_DIR "${DEMO_VULKAN_LOADER}" DIRECTORY)
+        message(STATUS "Vulkan loader: ${DEMO_VULKAN_LOADER}")
+        set(DILIGENT_NO_VULKAN OFF CACHE BOOL "" FORCE)
+    else()
+        set(DILIGENT_NO_VULKAN ON CACHE BOOL "" FORCE)
+    endif()
+endif()
+
+add_subdirectory(External/DiligentCore)
+add_subdirectory(External/DiligentTools)
+add_subdirectory(External/DiligentFX)
+
+# ---------------------------------------------------------------------------
+# GLFW (desktop windowing + input only)
+# ---------------------------------------------------------------------------
+if(PLATFORM_MACOS OR PLATFORM_WIN32 OR PLATFORM_LINUX)
+    include(FetchContent)
+    set(GLFW_BUILD_DOCS     OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(GLFW_INSTALL        OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(glfw
+        GIT_REPOSITORY https://github.com/glfw/glfw.git
+        GIT_TAG        3.4
+        GIT_SHALLOW    TRUE
+    )
+    FetchContent_MakeAvailable(glfw)
+endif()
+
+# ---------------------------------------------------------------------------
+# Application
+# ---------------------------------------------------------------------------
+set(APP_SOURCES
+    Source/App/Application.cpp
+    Source/App/Application.h
+    Source/Camera/OrbitCamera.cpp
+    Source/Camera/OrbitCamera.h
+    Source/Render/Renderer.cpp
+    Source/Render/Renderer.h
+    Source/Scene/Scene.cpp
+    Source/Scene/Scene.h
+)
+
+if(PLATFORM_MACOS OR PLATFORM_WIN32 OR PLATFORM_LINUX)
+    list(APPEND APP_SOURCES Source/Platform/Desktop/MainGLFW.cpp)
+    if(PLATFORM_MACOS AND VULKAN_SUPPORTED)
+        list(APPEND APP_SOURCES Source/Platform/Desktop/MetalLayer.mm Source/Platform/Desktop/MetalLayer.h)
+    endif()
+elseif(PLATFORM_WEB)
+    list(APPEND APP_SOURCES Source/Platform/Web/MainWeb.cpp)
+else()
+    message(FATAL_ERROR "Platform not implemented yet.")
+endif()
+
+add_executable(DiligentSceneDemo ${APP_SOURCES})
+
+target_include_directories(DiligentSceneDemo PRIVATE
+    Source
+    External/DiligentCore
+    External/DiligentTools
+    External/DiligentFX
+)
+
+target_link_libraries(DiligentSceneDemo PRIVATE
+    Diligent-BuildSettings
+    Diligent-Common
+    Diligent-GraphicsTools
+    Diligent-TextureLoader
+    Diligent-AssetLoader
+    DiligentFX
+)
+if(TARGET glfw)
+    target_link_libraries(DiligentSceneDemo PRIVATE glfw)
+endif()
+
+# Static backends: no dylib loading at runtime, simpler deployment.
+if(GL_SUPPORTED OR GLES_SUPPORTED) # GLES = WebGL 2 on the Web
+    target_link_libraries(DiligentSceneDemo PRIVATE Diligent-GraphicsEngineOpenGL-static)
+    target_compile_definitions(DiligentSceneDemo PRIVATE DEMO_HAS_GL=1)
+endif()
+if(VULKAN_SUPPORTED)
+    target_link_libraries(DiligentSceneDemo PRIVATE Diligent-GraphicsEngineVk-static)
+    target_compile_definitions(DiligentSceneDemo PRIVATE DEMO_HAS_VULKAN=1)
+    if(PLATFORM_MACOS)
+        target_link_libraries(DiligentSceneDemo PRIVATE "-framework QuartzCore" "-framework Cocoa")
+        # Diligent dlopen()s libvulkan.dylib by leaf name; dyld resolves it through LC_RPATH.
+        set_target_properties(DiligentSceneDemo PROPERTIES BUILD_RPATH "${DEMO_VULKAN_LIB_DIR}")
+    endif()
+endif()
+
+if(WEBGPU_SUPPORTED)
+    target_link_libraries(DiligentSceneDemo PRIVATE Diligent-GraphicsEngineWebGPU-static)
+    target_compile_definitions(DiligentSceneDemo PRIVATE DEMO_HAS_WEBGPU=1)
+endif()
+
+if(MSVC)
+    target_compile_options(DiligentSceneDemo PRIVATE /W4)
+else()
+    target_compile_options(DiligentSceneDemo PRIVATE -Wall -Wextra)
+endif()
+
+if(PLATFORM_WEB)
+    # Output: DiligentSceneDemo.js/.wasm/.data + index.html + serve.py in the build dir.
+    target_link_options(DiligentSceneDemo PRIVATE
+        "SHELL:-s ALLOW_MEMORY_GROWTH=1"
+        "SHELL:-s MAXIMUM_MEMORY=4GB"
+        "SHELL:-s STACK_SIZE=5MB"
+        "SHELL:-s ENVIRONMENT=web,worker"
+        "SHELL:-s EXPORTED_RUNTIME_METHODS=UTF8ToString"
+        # Assets are packaged into DiligentSceneDemo.data and mounted at /Assets.
+        "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/Assets@/Assets"
+        "SHELL:--exclude-file *.md"
+    )
+    set_property(TARGET DiligentSceneDemo APPEND PROPERTY LINK_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/Assets/Models/DamagedHelmet/DamagedHelmet.gltf
+        ${CMAKE_CURRENT_SOURCE_DIR}/Assets/Textures/papermill.ktx)
+    add_custom_command(TARGET DiligentSceneDemo POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${CMAKE_CURRENT_SOURCE_DIR}/Web/index.html
+                ${CMAKE_CURRENT_SOURCE_DIR}/Web/serve.py
+                $<TARGET_FILE_DIR:DiligentSceneDemo>
+        COMMENT "Copying web shell"
+    )
+else()
+    # Copy assets next to the executable so it runs from any working directory.
+    add_custom_command(TARGET DiligentSceneDemo POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                ${CMAKE_CURRENT_SOURCE_DIR}/Assets $<TARGET_FILE_DIR:DiligentSceneDemo>/Assets
+        COMMENT "Copying assets"
+    )
+endif()

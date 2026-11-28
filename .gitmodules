@@ -1,0 +1,9 @@
+[submodule "External/DiligentCore"]
+	path = External/DiligentCore
+	url = https://github.com/DiligentGraphics/DiligentCore.git
+[submodule "External/DiligentTools"]
+	path = External/DiligentTools
+	url = https://github.com/DiligentGraphics/DiligentTools.git
+[submodule "External/DiligentFX"]
+	path = External/DiligentFX
+	url = https://github.com/DiligentGraphics/DiligentFX.git

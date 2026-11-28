@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diligent Scene Demo</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0f14; color: #d8dce4;
+               font: 14px/1.4 system-ui, -apple-system, sans-serif; }
+  /* The C++ side sizes the backing store to CSS size x devicePixelRatio. */
+  #canvas { display: block; width: 100vw; height: 100vh; outline: none; touch-action: none; }
+  #overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  .card { background: #171a22; border: 1px solid #2a2f3a; border-radius: 10px; padding: 24px 28px;
+          text-align: center; max-width: 420px; }
+  .card h1 { font-size: 18px; margin: 0 0 6px; }
+  .card p { margin: 0 0 16px; color: #9aa3b2; }
+  button { font: inherit; padding: 8px 18px; margin: 0 6px; border-radius: 6px; border: 1px solid #3a4150;
+           background: #232836; color: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { background: #2d3445; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  #status { margin-top: 14px; min-height: 1.4em; color: #9aa3b2; }
+  #status.error { color: #ff8a80; }
+  #hint { position: fixed; left: 12px; bottom: 10px; color: #7d8594; font-size: 12px; display: none;
+          pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1"></canvas>
+
+<div id="overlay">
+  <div class="card">
+    <h1>Diligent Scene Demo</h1>
+    <p>Choose a graphics API</p>
+    <button id="btn-webgl">WebGL 2</button>
+    <button id="btn-webgpu">WebGPU</button>
+    <div id="status"></div>
+  </div>
+</div>
+<div id="hint">Drag: orbit &middot; Wheel: zoom &middot; R: reset</div>
+
+<script>
+  // ?api=webgl|webgpu starts immediately (bookmarks, automated tests).
+  // ?report=1 (dev/test only): POST state, console log and a frame capture to
+  // serve.py's /__report endpoint so a run can be verified without screenshots.
+  const params    = new URLSearchParams(location.search);
+  const logLines  = [];
+  function report(state, extra) {
+    if (!params.has('report')) return;
+    const body = Object.assign({ state, api: params.get('api') || 'menu', userAgent: navigator.userAgent,
+                                 webgpuAvailable: !!navigator.gpu, crossOriginIsolated, log: logLines }, extra || {});
+    fetch('/__report', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                         body: JSON.stringify(body) }).catch(() => {});
+  }
+  window.addEventListener('error', e => { logLines.push('window.onerror: ' + e.message); report('error'); });
+  const statusEl  = document.getElementById('status');
+  const webgpuBtn = document.getElementById('btn-webgpu');
+
+  function setStatus(text, isError) {
+    statusEl.textContent = text;
+    statusEl.className = isError ? 'error' : '';
+    if (isError) { console.error(text); logLines.push('status: ' + text); }
+  }
+
+  if (!navigator.gpu) {
+    webgpuBtn.disabled = true;
+    webgpuBtn.title = 'WebGPU is not available in this browser';
+  }
+  if (!crossOriginIsolated) {
+    setStatus('Page is not cross-origin isolated: serve it with serve.py (COOP/COEP headers).', true);
+  }
+
+  // Created in JS before the wasm starts: emscripten_webgpu_get_device() needs it.
+  async function createWebGPUDevice() {
+    if (!navigator.gpu) throw new Error('WebGPU is not available in this browser.');
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    if (!adapter) throw new Error('No WebGPU adapter is available.');
+    const wanted = ['depth-clip-control', 'depth32float-stencil8', 'texture-compression-bc',
+                    'float32-filterable', 'rg11b10ufloat-renderable'];
+    return adapter.requestDevice({ requiredFeatures: wanted.filter(f => adapter.features.has(f)) });
+  }
+
+  async function start(api) {
+    document.querySelectorAll('button').forEach(b => b.disabled = true);
+    setStatus('Loading…');
+    try {
+      window.Module = {
+        canvas: document.getElementById('canvas'),
+        arguments: ['--mode', api === 'webgpu' ? 'wgpu' : 'gl'],
+        print: t => { console.log(t); logLines.push(t); },
+        printErr: t => { console.warn(t); logLines.push(t); },
+        setStatus: t => { if (t) setStatus(t); },
+        onAppReady: () => {
+          document.getElementById('overlay').style.display = 'none';
+          document.getElementById('hint').style.display = 'block';
+          document.title = 'Diligent Scene Demo (' + (api === 'webgpu' ? 'WebGPU' : 'WebGL') + ')';
+          document.body.dataset.state = 'ready';   // for automated tests
+          document.getElementById('canvas').focus();
+          // Called from inside the frame callback, so the canvas still holds
+          // this frame (WebGL drawing buffer / WebGPU current texture).
+          if (params.has('report')) {
+            const c = document.getElementById('canvas');
+            report('ready', { width: c.width, height: c.height, image: c.toDataURL('image/png') });
+          }
+        },
+        onAppError: msg => { document.body.dataset.state = 'error'; setStatus(msg, true); report('error'); },
+        onAbort: what => { document.body.dataset.state = 'error'; setStatus('Aborted: ' + what, true); report('error'); },
+      };
+      if (api === 'webgpu') Module.preinitializedWebGPUDevice = await createWebGPUDevice();
+
+      const script = document.createElement('script');
+      script.src = 'DiligentSceneDemo.js';
+      script.onerror = () => setStatus('Unable to load DiligentSceneDemo.js', true);
+      document.body.appendChild(script);
+    } catch (e) {
+      document.body.dataset.state = 'error';
+      setStatus(e.message, true);
+      report('error');
+    }
+  }
+
+  document.getElementById('btn-webgl').onclick  = () => start('webgl');
+  webgpuBtn.onclick = () => start('webgpu');
+  document.getElementById('canvas').addEventListener('contextmenu', e => e.preventDefault());
+  if (params.get('api')) start(params.get('api'));
+</script>
+</body>
+</html>

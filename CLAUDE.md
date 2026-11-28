@@ -1,0 +1,67 @@
+# CLAUDE.md
+
+Static 3D scene viewer on Diligent Engine. NOT a game engine: no ECS, physics, audio, UI framework.
+See README.md for build/run commands and layout.
+
+## Build & verify
+
+- Configure/build: `cmake --preset macos-debug && cmake --build --preset macos-debug`
+- Smoke test (use after every rendering change, then look at the PNG):
+  `./Build/macos-debug/DiligentSceneDemo --mode vk --frames 30 --screenshot <scratch>/out.png`
+- Cross-check backends: capture with `--mode vk` and `--mode gl`; the frames should be near-identical
+  (measured mean diff 0.17/255). A visible difference means a backend-specific bug.
+- Web check: `python3 Build/web-release/serve.py --dir Build/web-release --port 8765 --report-dir <scratch>/r`
+  then `open -a Safari "http://localhost:8765/?api=webgl&report=1"` and read `<scratch>/r/webgl.png` +
+  `webgl-ready.json` (or `-error.json`). Safari 18.3 here has no WebGPU (`webgpuAvailable: false`).
+- Leaks: `MallocStackLogging=1 leaks --atExit -- ./Build/macos-debug/DiligentSceneDemo --frames 60`
+- Debug builds have Diligent validation on; a SIGTRAP (exit 133) is a Diligent assertion —
+  run under `lldb --batch -o run -o bt -- <exe> ...` to see the message.
+
+## Rules
+
+- Platform-specific code lives only in `Source/Platform/<Platform>/`. Renderer/Scene/Camera/App
+  must not include GLFW, Cocoa, Android or Emscripten headers.
+- The platform owns the main loop and calls `Application::Frame()`; keep it that way
+  (required for Emscripten's browser-driven loop and Android surface loss/recreation).
+- Shutdown order: Scene (models/SRBs) → PBR renderer → context flush → swap chain/context/device →
+  window. GPU objects must be released while the GL context is still alive.
+- Avoid single-implementation interfaces and new dependencies.
+
+## Diligent gotchas found so far
+
+- Don't include `<mach-o/dyld.h>` (or `<mach-o/loader.h>`) in TUs that include Diligent headers:
+  it defines `PLATFORM_IOS`/`PLATFORM_TVOS` and trips "Conflicting platform macros".
+- macOS GL is 4.1: no storage buffers/compute. `MaxActiveMorphTargetCount = 0` is required
+  (DiligentFX only auto-disables it for GLES < 3.1). Same will apply to WebGL 2.
+- GL: Diligent's swap chain draws into the default framebuffer, so depth comes from the GL pixel
+  format — the GLFW window MUST request `GLFW_DEPTH_BITS` (we use 24). With 0 there is silently no
+  depth test (found by the GL-vs-Vulkan diff).
+- Vulkan on macOS: the NSView must be backed by a `CAMetalLayer` before swap-chain creation
+  (`Platform/Desktop/MetalLayer.mm`). The loader is dlopen()ed by leaf name → we set BUILD_RPATH.
+  `<Validation layer not available>` warning in Debug is harmless; `brew install vulkan-validationlayers`
+  to get validation.
+- `enable_language(OBJC OBJCXX)` must come right after `project()`: enabling only OBJCXX makes
+  GLFW's `.m` files compile as Objective-C++ and fail; enabling it later breaks regeneration.
+- Vulkan staging readback: Diligent never waits on map; call `WaitForIdle()` then map with
+  `MAP_FLAG_DO_NOT_WAIT`.
+- GL on macOS: `ISwapChain::Present()` must NOT be called (platform does `glfwSwapBuffers`), and the
+  swap chain starts at a dummy 1024x768 — always `Resize()` after creation.
+- Sheen prefiltered env map requires `EnableSheen`; we don't enable it.
+- Coordinate conventions: Diligent is left-handed, row-vector (`v * M`). glTF→Diligent uses a Z mirror
+  root transform with `FrontCounterClockwise = true`. Verified with BoomBoxWithAxes (+X right, +Y up,
+  +Z toward a camera at glTF +Z; text unmirrored).
+- Metal backend needs a commercial license — don't plan on it.
+- Web: the browser owns the loop (`emscripten_set_main_loop_arg`), so `Application` lives in a global
+  and `main()` returns. WebGPU device must be created in JS before the wasm starts
+  (`Module.preinitializedWebGPUDevice`, see `Web/index.html`), then
+  `IEngineFactoryWebGPU::AttachToWebGPUDevice`. WebGPU on the Web still needs `ISwapChain::Present()`;
+  WebGL does not (browser composites). `SaveBackBuffer()` blocks — don't use it on the Web.
+- Non-sRGB back buffers (WebGL, Safari): the PBR shader encodes output (`CONVERT_OUTPUT_TO_SRGB`), so
+  the clear color must be encoded too (`LinearToSRGBA`), or backgrounds differ between backends.
+- Web builds use `GLES_SUPPORTED` (not `GL_SUPPORTED`) for WebGL; same `Diligent-GraphicsEngineOpenGL` target.
+- WebGPU on the Web allows only 16 textures per shader: keep extra PBR extensions (iridescence,
+  transmission, …) off, as now.
+
+## Roadmap
+
+1. macOS GL ✅  2. macOS Vulkan via MoltenVK ✅  3. Web (Emscripten) ✅ WebGL 2 verified; WebGPU built but not yet run in a WebGPU browser  4. Android (NDK, surface recreation)  5. Windows.
