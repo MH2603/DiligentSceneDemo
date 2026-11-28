@@ -1,5 +1,6 @@
 #include "Scenes/Common/SceneManager.h"
 
+#include "Camera/OrbitCamera.h"
 #include "Graphics/GraphicsEngine/interface/DeviceContext.h"
 #include "Primitives/interface/Errors.hpp"
 
@@ -72,6 +73,8 @@ bool SceneManager::ApplyPendingSwitch()
     m_ActiveId   = info->Id;
     m_Time       = FrameTime{};
     ApplyOverrides(*info);
+    if (m_Context.Camera != nullptr)
+        m_Context.Camera->RestoreDefaultOrientation(); // a scene may set its own in OnEnter
     m_Active->OnEnter();
     LOG_INFO_MESSAGE("Scene '", info->Id, "' active (switch #", m_SwitchCount, ", device ", static_cast<const void*>(m_Context.Device), ")");
     return true;

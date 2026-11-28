@@ -1,0 +1,14 @@
+#include "FlowField/Common.fxh"
+#include "Common/Output.fxh"
+
+struct PSInput
+{
+    float4 Pos    : SV_POSITION;
+    float3 Normal : NORMAL;
+    float4 Color  : COLOR;
+};
+
+float4 main(in PSInput PSIn) : SV_Target
+{
+    return EncodeOutput(float4(ShadeLambert(PSIn.Color.rgb, PSIn.Normal), 1.0));
+}

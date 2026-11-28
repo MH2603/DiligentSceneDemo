@@ -21,9 +21,16 @@ void OrbitCamera::Zoom(float wheelSteps)
 
 void OrbitCamera::Reset()
 {
-    m_Yaw   = kDefaultYaw;
-    m_Pitch = kDefaultPitch;
+    m_Yaw   = m_ResetYaw;
+    m_Pitch = m_ResetPitch;
     SetDistance(m_DefaultDistance);
+}
+
+void OrbitCamera::SetDefaultOrientation(float yaw, float pitch)
+{
+    const float maxPitch = PI_F * 0.5f - 0.01f;
+    m_ResetYaw           = yaw;
+    m_ResetPitch         = std::clamp(pitch, -maxPitch, maxPitch);
 }
 
 void OrbitCamera::SetDefaultDistance(float distance)

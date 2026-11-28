@@ -1,0 +1,48 @@
+#include "FlowField/Common.fxh"
+#include "Common/Output.fxh"
+
+#ifndef BASECOLOR_NEEDS_DECODE
+#    define BASECOLOR_NEEDS_DECODE 0
+#endif
+
+#ifndef BASECOLOR_IS_ARRAY
+#    define BASECOLOR_IS_ARRAY 0
+#endif
+
+// Diligent's glTF loader may create textures as 2D arrays (atlas-compatible).
+#if BASECOLOR_IS_ARRAY
+Texture2DArray g_BaseColor;
+#else
+Texture2D      g_BaseColor;
+#endif
+SamplerState g_BaseColor_sampler;
+
+struct PSInput
+{
+    float4 Pos    : SV_POSITION;
+    float3 Normal : NORMAL;
+    float2 UV     : TEX_COORD;
+    float  Tint   : TINT;
+};
+
+float3 SRGBToLinearExact(float3 c)
+{
+    float3 lo = c / 12.92;
+    float3 hi = pow((c + 0.055) / 1.055, float3(2.4, 2.4, 2.4));
+    return float3(c.r <= 0.04045 ? lo.r : hi.r, c.g <= 0.04045 ? lo.g : hi.g, c.b <= 0.04045 ? lo.b : hi.b);
+}
+
+float4 main(in PSInput PSIn) : SV_Target
+{
+#if BASECOLOR_IS_ARRAY
+    float3 albedo = g_BaseColor.Sample(g_BaseColor_sampler, float3(PSIn.UV, 0.0)).rgb;
+#else
+    float3 albedo = g_BaseColor.Sample(g_BaseColor_sampler, PSIn.UV).rgb;
+#endif
+#if BASECOLOR_NEEDS_DECODE
+    albedo = SRGBToLinearExact(albedo);
+#endif
+    // Subtle per-agent variation so the crowd doesn't look cloned.
+    albedo *= lerp(float3(0.85, 0.9, 1.0), float3(1.0, 0.95, 0.85), PSIn.Tint);
+    return EncodeOutput(float4(ShadeLambert(albedo, PSIn.Normal), 1.0));
+}

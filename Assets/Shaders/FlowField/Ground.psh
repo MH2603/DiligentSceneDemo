@@ -1,0 +1,18 @@
+#include "FlowField/Common.fxh"
+#include "Common/Output.fxh"
+
+// One texel per grid cell (row = cell z, column = cell x), linear RGB, point-sampled.
+Texture2D    g_GridTex;
+SamplerState g_GridTex_sampler;
+
+struct PSInput
+{
+    float4 Pos : SV_POSITION;
+    float2 UV  : TEX_COORD;
+};
+
+float4 main(in PSInput PSIn) : SV_Target
+{
+    float3 albedo = g_GridTex.Sample(g_GridTex_sampler, PSIn.UV).rgb;
+    return EncodeOutput(float4(ShadeLambert(albedo, float3(0.0, 1.0, 0.0)), 1.0));
+}

@@ -17,6 +17,10 @@ public:
     void SetTarget(const Diligent::float3& target) { m_Target = target; }
     void SetDistance(float distance);
     void SetDefaultDistance(float distance); // also applies it; used by Reset()
+    // Yaw/pitch that Reset() returns to (radians). SceneManager restores the
+    // built-in defaults before each scene's OnEnter.
+    void SetDefaultOrientation(float yaw, float pitch);
+    void RestoreDefaultOrientation() { SetDefaultOrientation(kDefaultYaw, kDefaultPitch); }
     void SetDistanceRange(float minDist, float maxDist);
 
     // Valid after Update().
@@ -34,6 +38,8 @@ private:
     static constexpr float kDefaultYaw   = 0.6f; // radians, around world +Y
     static constexpr float kDefaultPitch = 0.3f; // radians, clamped to avoid flipping over the pole
 
+    float m_ResetYaw        = kDefaultYaw;
+    float m_ResetPitch      = kDefaultPitch;
     float m_Yaw             = kDefaultYaw;
     float m_Pitch           = kDefaultPitch;
     float m_Distance        = 2.0f;
