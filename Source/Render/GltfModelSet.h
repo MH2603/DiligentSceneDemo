@@ -30,9 +30,19 @@ struct GltfModel
     Diligent::Uint32 DrawCount     = 0;
     Diligent::Uint64 TriangleCount = 0;
 
+    Diligent::float4x4 WorldTransform = Diligent::float4x4::Identity(); // applied after RootTransform
+
     // Recomputes node transforms with an extra world transform applied after the
     // root transform (e.g. a user-controlled rotation). Updates WorldBounds.
     void SetWorldTransform(const Diligent::float4x4& world);
+
+    // Poses the model at `time` seconds of animation `index` (wrapped to the clip),
+    // including skin joint matrices. index < 0 = bind pose. Bounds are not updated
+    // (they would change every frame; use the bind-pose bounds for framing).
+    void Animate(int index, float time);
+
+    int   AnimationCount() const;
+    float AnimationDuration(int index) const; // End - Start, seconds
 };
 
 // A list of glTF models drawn with the shared PBR renderer (Renderer::DrawGltf).

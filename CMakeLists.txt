@@ -165,7 +165,8 @@ if(PLATFORM_WEB)
     )
     set_property(TARGET DiligentSceneDemo APPEND PROPERTY LINK_DEPENDS
         ${CMAKE_CURRENT_SOURCE_DIR}/Assets/Models/DamagedHelmet/DamagedHelmet.gltf
-        ${CMAKE_CURRENT_SOURCE_DIR}/Assets/Textures/papermill.ktx)
+        ${CMAKE_CURRENT_SOURCE_DIR}/Assets/Textures/papermill.ktx
+        ${CMAKE_CURRENT_SOURCE_DIR}/Assets/Models/CesiumMan/CesiumMan.glb)
     add_custom_command(TARGET DiligentSceneDemo POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 ${CMAKE_CURRENT_SOURCE_DIR}/Web/index.html

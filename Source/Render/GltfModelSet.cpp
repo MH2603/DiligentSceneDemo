@@ -1,6 +1,7 @@
 #include "Render/GltfModelSet.h"
 
 #include <algorithm>
+#include <cmath>
 #include <exception>
 
 #include "Primitives/interface/Errors.hpp"
@@ -68,8 +69,37 @@ bool GltfModelSet::LoadModel(IRenderDevice* pDevice, IDeviceContext* pContext, c
 
 void GltfModel::SetWorldTransform(const float4x4& world)
 {
-    Model->ComputeTransforms(SceneIndex, Transforms, RootTransform * world);
+    WorldTransform = world;
+    Model->ComputeTransforms(SceneIndex, Transforms, RootTransform * WorldTransform);
     WorldBounds = Model->ComputeBoundingBox(SceneIndex, Transforms);
+}
+
+int GltfModel::AnimationCount() const
+{
+    return static_cast<int>(Model->Animations.size());
+}
+
+float GltfModel::AnimationDuration(int index) const
+{
+    if (index < 0 || index >= AnimationCount())
+        return 0;
+    const GLTF::Animation& a = Model->Animations[index];
+    return a.End > a.Start ? a.End - a.Start : 0;
+}
+
+void GltfModel::Animate(int index, float time)
+{
+    if (index < 0 || index >= AnimationCount())
+    {
+        Model->ComputeTransforms(SceneIndex, Transforms, RootTransform * WorldTransform);
+        return;
+    }
+    const GLTF::Animation& a        = Model->Animations[index];
+    const float            duration = AnimationDuration(index);
+    float                  t        = duration > 0 ? std::fmod(time, duration) : 0;
+    if (t < 0)
+        t += duration;
+    Model->ComputeTransforms(SceneIndex, Transforms, RootTransform * WorldTransform, index, a.Start + t);
 }
 
 BoundBox GltfModelSet::Bounds() const
