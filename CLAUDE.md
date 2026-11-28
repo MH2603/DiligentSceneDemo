@@ -30,8 +30,14 @@ See README.md for build/run commands and layout.
   `EncodeOutput()` from `Assets/Shaders/Common/Output.fxh`.
 - Parameters: scene owns values, registers them in a `ParameterList`; `OnChange` only sets dirty flags; buffers
   are rebuilt in `Update`. `--set id=v` / `--set scene.id=v` applies on scene init.
-- Test flags (all platforms): `--scene ID --set ID=V --fixed-dt S --cycle-scenes N --no-ui`
+- Test flags (all platforms): `--scene ID --set ID=V --fixed-dt S --cycle-scenes N --no-ui --quality low|medium|high
+  --interact --pointer down|move|up|rdown|rup:X,Y@FRAME` (X,Y normalized 0..1) `--metrics out.json [--metrics-warmup N]`
   (Web: `?args=--scene%20empty`; Android: `APP_ARGS="--scene empty" Android/test_lifecycle.sh …`).
+  In zsh, `F="--frames 20"; $E $F` passes ONE argument — run multi-flag test scripts with `bash -c`.
+- Pointer events need a frame between them: ImGui decides hover (`WantCaptureMouse`) at NewFrame, so script
+  `move@N`, `down@N+1`, `move@N+2…`, `up@…`.
+- Metrics: scenes count draws/triangles/instances into `FrameStats` and can add up to 8 named counters
+  (`stats.AddCounter("Agents", n)`); the overlay and `--metrics` JSON show them.
 
 ## Rules
 
@@ -66,6 +72,8 @@ See README.md for build/run commands and layout.
 - GL on macOS: `ISwapChain::Present()` must NOT be called (platform does `glfwSwapBuffers`), and the
   swap chain starts at a dummy 1024x768 — always `Resize()` after creation.
 - Sheen prefiltered env map requires `EnableSheen`; we don't enable it.
+- GPU timing uses timestamp queries (`DurationQueryHelper`). macOS GL reports support but returns 0 → treated as
+  n/a; Safari WebGL has none. Vulkan (macOS, Android) works.
 - Coordinate conventions: Diligent is left-handed, row-vector (`v * M`). glTF→Diligent uses a Z mirror
   root transform with `FrontCounterClockwise = true`. Verified with BoomBoxWithAxes (+X right, +Y up,
   +Z toward a camera at glTF +Z; text unmirrored).

@@ -18,6 +18,7 @@
 
 #include "Graphics/GraphicsAccessories/interface/ColorConversion.h"
 #include "Graphics/GraphicsTools/interface/MapHelper.hpp"
+#include "Graphics/GraphicsTools/interface/DurationQueryHelper.hpp"
 #include "Graphics/GraphicsTools/interface/GraphicsUtilities.h"
 #include "TextureLoader/interface/TextureUtilities.h"
 #include "TextureLoader/interface/Image.h"
@@ -65,6 +66,8 @@ bool Renderer::Initialize(const RendererCreateInfo& ci)
 
     m_Caps.Query(m_pDevice, m_pSwapChain);
     m_Caps.Log();
+    if (m_Caps.TimestampQueries)
+        m_GpuTimer = std::make_unique<DurationQueryHelper>(m_pDevice, 4);
 
     if (!ci.ShaderDirectory.empty())
         m_pDevice->GetEngineFactory()->CreateDefaultShaderSourceStreamFactory(ci.ShaderDirectory.c_str(), &m_pShaderFactory);
@@ -422,6 +425,27 @@ void Renderer::DrawGltf(GltfModelSet& models, const OrbitCamera& camera, const P
     }
 }
 
+void Renderer::BeginGpuTiming()
+{
+    if (m_GpuTimer && HasSurface())
+    {
+        m_GpuTimer->Begin(m_pContext);
+        m_GpuTimingActive = true;
+    }
+}
+
+void Renderer::EndGpuTiming()
+{
+    if (!m_GpuTimingActive)
+        return;
+    m_GpuTimingActive = false;
+    double seconds    = 0;
+    // A real frame never takes 0 s: some drivers (macOS GL) report the feature but
+    // return zero timestamps. Treat that as "not available" instead of 0 ms.
+    if (m_GpuTimer->End(m_pContext, seconds) && seconds > 0)
+        m_LastGpuMs = seconds * 1000.0;
+}
+
 RefCntAutoPtr<IShader> Renderer::CreateShader(const char*             name,
                                               const char*             filePath,
                                               SHADER_TYPE             type,
@@ -528,6 +552,7 @@ void Renderer::Shutdown()
     m_pFrameAttribsCB.Release();
     m_PBR.reset();
     m_pShaderFactory.Release();
+    m_GpuTimer.reset();
 
     m_pSwapChain.Release();
     m_pContext.Release();

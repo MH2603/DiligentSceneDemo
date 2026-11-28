@@ -21,7 +21,8 @@ struct FrameStats;
 namespace Diligent
 {
 class GLTF_PBR_Renderer;
-}
+class DurationQueryHelper;
+} // namespace Diligent
 
 // Everything the platform layer must provide to create the GPU device.
 // This is the only place where platform-specific data enters the renderer,
@@ -98,6 +99,12 @@ public:
 
     const GraphicsCapabilities& Caps() const { return m_Caps; }
 
+    // GPU frame timing with timestamp queries (when Caps().TimestampQueries).
+    // Results arrive a few frames late; LastGpuFrameMs() < 0 means not available.
+    void   BeginGpuTiming();
+    void   EndGpuTiming();
+    double LastGpuFrameMs() const { return m_LastGpuMs; }
+
     // Reads back the current back buffer and writes it as PNG. Call after
     // Render() and before Present(). Debug/verification aid; stalls the GPU.
     bool SaveBackBuffer(const std::string& pngPath);
@@ -128,6 +135,9 @@ private:
     Diligent::RefCntAutoPtr<Diligent::ITextureView> m_pPrefilteredEnvSRV;
 
     GraphicsCapabilities                                         m_Caps;
+    std::unique_ptr<Diligent::DurationQueryHelper>               m_GpuTimer;
+    double                                                       m_LastGpuMs = -1;
+    bool                                                         m_GpuTimingActive = false;
     Diligent::RefCntAutoPtr<Diligent::IShaderSourceInputStreamFactory> m_pShaderFactory;
 
     bool m_PlatformPresents = false;

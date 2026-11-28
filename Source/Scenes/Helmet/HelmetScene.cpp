@@ -26,8 +26,8 @@ public:
             .Float("roughness", "Roughness x", m_RoughnessScale, 0.0f, 2.0f, [this] { m_MaterialsDirty = true; })
             .Float("light", "Light intensity", m_Lighting.Intensity, 0.0f, 10.0f)
             .Float("env", "Environment intensity", m_Lighting.IBLScale, 0.0f, 3.0f)
-            .Float("rotation", "Model rotation (deg)", m_RotationDeg, -180.0f, 180.0f, [this] { m_TransformDirty = true; })
-            .Action("reset_camera", "Reset camera", [this] { m_Ctx->Camera->Reset(); });
+            .Float("rotation", "Model rotation (deg)", m_RotationDeg, -180.0f, 180.0f, [this] { m_TransformDirty = true; });
+        // "Reset camera" is a global control in the app panel (applies to every scene).
     }
 
     bool Initialize(DemoSceneContext& ctx) override

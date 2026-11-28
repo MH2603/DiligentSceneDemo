@@ -7,6 +7,7 @@
 #include <vector>
 
 #if defined(__APPLE__)
+#    include <mach/mach.h> // task_info: resident memory for the overlay (no mach-o headers)
 // Declared manually: <mach-o/dyld.h> pulls in <mach-o/loader.h>, which defines
 // PLATFORM_IOS/PLATFORM_TVOS/... and collides with Diligent's platform macros.
 extern "C" int _NSGetExecutablePath(char* buf, uint32_t* bufsize);
@@ -59,6 +60,17 @@ void WindowToPixels(GLFWwindow* window, double& x, double& y)
         x *= static_cast<double>(fw) / ww;
         y *= static_cast<double>(fh) / wh;
     }
+}
+
+uint64_t ResidentMemoryBytes()
+{
+#if defined(__APPLE__)
+    mach_task_basic_info_data_t info{};
+    mach_msg_type_number_t      count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS)
+        return info.resident_size;
+#endif
+    return 0;
 }
 
 float ContentScale(GLFWwindow* window)
@@ -160,7 +172,9 @@ void OnChar(GLFWwindow* window, unsigned int codepoint)
 int main(int argc, char** argv)
 {
     AppConfig config;
-    config.AssetRoot = (ExecutableDir() / "Assets").string() + "/";
+    config.AssetRoot        = (ExecutableDir() / "Assets").string() + "/";
+    config.QueryMemoryBytes = ResidentMemoryBytes;
+    config.MemoryLabel      = "Resident";
 
     // Usage: DiligentSceneDemo [model.gltf|.glb] [--mode vk|gl] [--frames N] [--screenshot out.png] [--orbit DX]
     //                          [shared app flags: --scene ID --set ID=V --fixed-dt S --cycle-scenes N --no-ui]

@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "App/AppArgs.h"
+#include "App/FrameMetrics.h"
 #include "Camera/OrbitCamera.h"
 #include "Render/Renderer.h"
 #include "Scenes/Common/DemoSceneContext.h"
@@ -64,7 +65,11 @@ public:
 private:
     void BuildUI();
     void BuildParameterPanel();
+    void BuildDebugPanel();
+    void BuildOverlay();
     void UpdateSceneCycling();
+    void ApplyScriptedPointer();
+    void WriteMetrics();
     PointerEvent MakePointerEvent(PointerEvent::Type type) const;
 
     // Declaration order matters for destruction (reverse): the scene manager and
@@ -88,6 +93,15 @@ private:
     float m_PointerX = 0, m_PointerY = 0;
 
     Diligent::Uint32 m_SurfaceW = 0, m_SurfaceH = 0; // last size reported to the scene
+
+    // Timing, metrics, debug controls
+    FrameMetrics  m_Metrics;
+    uint64_t      m_FrameIndex      = 0;   // frames since start (scripted pointer events use it)
+    double        m_LastFrameStart  = -1;  // seconds, steady clock
+    bool          m_ShowOverlay     = true;
+    bool          m_Paused          = false;
+    float         m_TimeScale       = 1.0f;
+    QualityPreset m_PendingQuality  = QualityPreset::Medium;
 
     // --cycle-scenes
     std::vector<std::string> m_CycleList;

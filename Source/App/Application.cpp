@@ -1,5 +1,8 @@
 #include "App/Application.h"
 
+#include <chrono>
+#include <cstdio>
+#include <fstream>
 #include <variant>
 
 #include "Graphics/GraphicsAccessories/interface/GraphicsAccessories.hpp"
@@ -12,7 +15,24 @@ using namespace Diligent;
 namespace
 {
 constexpr int kFramesPerCycledScene = 5;
+
+double NowSeconds()
+{
+    using namespace std::chrono;
+    return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
+
+const char* QualityName(QualityPreset q)
+{
+    switch (q)
+    {
+        case QualityPreset::Low: return "low";
+        case QualityPreset::Medium: return "medium";
+        case QualityPreset::High: return "high";
+    }
+    return "?";
+}
+} // namespace
 
 Application::Application() = default;
 
@@ -46,6 +66,9 @@ bool Application::Initialize(const RendererCreateInfo& rendererCIIn, const AppCo
     m_SceneContext.Camera    = &m_Camera;
     m_SceneContext.Caps      = &m_Renderer.Caps();
     m_SceneContext.AssetRoot = config.AssetRoot;
+    m_SceneContext.Quality   = config.Quality;
+    m_PendingQuality         = config.Quality;
+    m_InteractMode           = config.StartInteract;
 
     m_Scenes = std::make_unique<SceneManager>(m_Registry, m_SceneContext);
     m_Scenes->SetParameterOverrides(config.ParamOverrides);
@@ -88,19 +111,41 @@ void Application::UpdateSceneCycling()
     m_Scenes->RequestSwitch(m_CycleList[m_CycleIndex]);
 }
 
+void Application::ApplyScriptedPointer()
+{
+    const SwapChainDesc& sc = m_Renderer.SwapChainDescription();
+    for (const ScriptedPointer& p : m_Config.PointerScript)
+    {
+        if (static_cast<uint64_t>(p.Frame) != m_FrameIndex)
+            continue;
+        OnPointerMove(p.X * static_cast<float>(sc.Width), p.Y * static_cast<float>(sc.Height));
+        if (p.Action != ScriptedPointer::Kind::Move)
+            OnPointerButton(p.Button, p.Action == ScriptedPointer::Kind::Down);
+    }
+}
+
 void Application::Frame(double elapsedSeconds)
 {
     if (!m_Initialized || !m_Renderer.HasSurface())
         return;
+
+    const double frameStart = NowSeconds();
+    const double intervalMs = m_LastFrameStart >= 0 ? (frameStart - m_LastFrameStart) * 1000.0 : 0.0;
+    m_LastFrameStart        = frameStart;
+
+    ApplyScriptedPointer();
 
     // Safe frame boundary: nothing has been recorded yet this frame.
     if (m_Scenes->ApplyPendingSwitch())
     {
         m_SurfaceW = m_SurfaceH = 0; // tell the new scene the size below
         m_SceneDrag             = false;
+        m_Metrics.ResetBenchmark();  // --metrics describes the final scene only
     }
 
-    const float          dt = m_Config.FixedDt > 0 ? m_Config.FixedDt : static_cast<float>(elapsedSeconds);
+    float dt = m_Config.FixedDt > 0 ? m_Config.FixedDt : static_cast<float>(elapsedSeconds);
+    dt       = m_Paused ? 0.0f : dt * m_TimeScale;
+
     const SwapChainDesc& sc = m_Renderer.SwapChainDescription();
     if (sc.Width != m_SurfaceW || sc.Height != m_SurfaceH)
     {
@@ -116,14 +161,24 @@ void Application::Frame(double elapsedSeconds)
     }
 
     m_Camera.Update(m_Renderer.AspectRatio(), m_Renderer.IsNegativeOneToOneZ());
+
+    FrameSample sample;
+    sample.IntervalMs = intervalMs;
+
+    const double updateStart = NowSeconds();
     m_Scenes->Update(dt);
+    sample.CpuUpdateMs = (NowSeconds() - updateStart) * 1000.0;
 
     IDemoScene* scene = m_Scenes->ActiveScene();
+    m_Renderer.BeginGpuTiming();
     m_Renderer.BeginFrame(scene ? scene->ClearColor() : float4{0.05f, 0.06f, 0.08f, 1.0f});
-    FrameStats stats;
-    m_Scenes->Render(stats);
+    const double renderStart = NowSeconds();
+    m_Scenes->Render(sample.Stats);
+    sample.CpuRenderMs = (NowSeconds() - renderStart) * 1000.0;
     if (m_Config.ShowUI)
         m_UI.Render(m_Renderer.Context()); // same render target, on top of the scene
+    m_Renderer.EndGpuTiming();
+    sample.GpuMs = m_Renderer.LastGpuFrameMs();
 
     if (!m_ScreenshotPath.empty())
     {
@@ -131,16 +186,37 @@ void Application::Frame(double elapsedSeconds)
             LOG_ERROR_MESSAGE("Failed to save screenshot to ", m_ScreenshotPath);
         m_ScreenshotPath.clear();
     }
+    sample.CpuFrameMs = (NowSeconds() - frameStart) * 1000.0; // before Present: excludes vsync wait
     m_Renderer.Present();
 
+    m_Metrics.Add(sample);
+    ++m_FrameIndex;
     UpdateSceneCycling();
+}
+
+void Application::WriteMetrics()
+{
+    if (m_Config.MetricsPath.empty() || m_Scenes == nullptr)
+        return;
+    const SwapChainDesc& sc = m_Renderer.SwapChainDescription();
+    char                 head[512];
+    std::snprintf(head, sizeof(head),
+                  "\"scene\": \"%s\", \"backend\": \"%s\", \"width\": %u, \"height\": %u, \"quality\": \"%s\", "
+                  "\"fixed_dt\": %g, \"ui\": %s, ",
+                  m_Scenes->ActiveId().c_str(), m_Renderer.Caps().Backend.c_str(), sc.Width, sc.Height,
+                  QualityName(m_SceneContext.Quality), m_Config.FixedDt, m_Config.ShowUI ? "true" : "false");
+    const std::string json = m_Metrics.SummaryJson(m_Config.MetricsWarmup, head);
+    LOG_INFO_MESSAGE("Metrics: ", json);
+    std::ofstream out{m_Config.MetricsPath};
+    out << json << "\n";
+    if (!out)
+        LOG_ERROR_MESSAGE("Failed to write metrics to ", m_Config.MetricsPath);
 }
 
 // ---- UI --------------------------------------------------------------------
 
 void Application::BuildUI()
 {
-    const ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2{10, 10}, ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Diligent Playground", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
@@ -183,10 +259,91 @@ void Application::BuildUI()
         BuildParameterPanel();
 
         ImGui::Separator();
-        ImGui::Text("%s | %.1f FPS (%.2f ms)", m_Renderer.Caps().Backend.c_str(), io.Framerate,
-                    io.Framerate > 0 ? 1000.0f / io.Framerate : 0.0f);
         if (ImGui::Button("Reset camera"))
             m_Camera.Reset();
+        ImGui::SameLine();
+        ImGui::TextDisabled(m_UI.UIScale() > 1.5f ? "drag: orbit, pinch: zoom" : "drag: orbit, wheel: zoom, R: reset");
+        ImGui::Checkbox("Performance overlay", &m_ShowOverlay);
+        BuildDebugPanel();
+    }
+    ImGui::End();
+
+    if (m_ShowOverlay)
+        BuildOverlay();
+}
+
+void Application::BuildDebugPanel()
+{
+    if (!ImGui::CollapsingHeader("Debug"))
+        return;
+
+    ImGui::Checkbox("Pause simulation", &m_Paused);
+    ImGui::SetNextItemWidth(180);
+    ImGui::SliderFloat("Time scale", &m_TimeScale, 0.0f, 4.0f);
+
+    int q = static_cast<int>(m_PendingQuality);
+    ImGui::SetNextItemWidth(180);
+    if (ImGui::Combo("Quality", &q, "Low\0Medium\0High\0"))
+        m_PendingQuality = static_cast<QualityPreset>(q);
+    if (m_PendingQuality != m_SceneContext.Quality)
+    {
+        ImGui::SameLine();
+        if (ImGui::Button("Apply (reloads scene)"))
+        {
+            m_SceneContext.Quality = m_PendingQuality;
+            if (!m_Scenes->ActiveId().empty())
+                m_Scenes->RequestSwitch(m_Scenes->ActiveId());
+        }
+    }
+    ImGui::Text("Active quality: %s", QualityName(m_SceneContext.Quality));
+
+    float uiScale = m_UI.UIScale();
+    ImGui::SetNextItemWidth(180);
+    if (ImGui::SliderFloat("UI scale", &uiScale, 0.5f, 4.0f, "%.2f"))
+        m_UI.SetUIScale(uiScale);
+
+    const GraphicsCapabilities& c = m_Renderer.Caps();
+    ImGui::TextDisabled("Caps: compute %d, storage buf %d, timestamps %d", c.ComputeShaders, c.StorageBuffers, c.TimestampQueries);
+    ImGui::TextDisabled("      R16F RT %d, RGBA16F RT %d, RGBA32F SRV %d, sRGB enc %d", c.R16FRenderable,
+                        c.RGBA16FRenderable, c.RGBA32FSampled, c.NonSRGBBackBuffer);
+}
+
+void Application::BuildOverlay()
+{
+    const ImGuiIO&     io = ImGui::GetIO();
+    const FrameSample& s  = m_Metrics.Smoothed();
+
+    // Top-right; on narrow (portrait phone) screens bottom-right, so it doesn't cover the main panel.
+    const bool narrow = io.DisplaySize.x < 700.0f;
+    ImGui::SetNextWindowPos(narrow ? ImVec2{io.DisplaySize.x - 10.0f, io.DisplaySize.y - 30.0f} : ImVec2{io.DisplaySize.x - 10.0f, 10.0f},
+                            ImGuiCond_Always, narrow ? ImVec2{1.0f, 1.0f} : ImVec2{1.0f, 0.0f});
+    ImGui::SetNextWindowBgAlpha(0.6f);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
+        ImGuiWindowFlags_NoMove;
+    if (ImGui::Begin("##overlay", nullptr, flags))
+    {
+        const SwapChainDesc& sc = m_Renderer.SwapChainDescription();
+        ImGui::Text("%s  %ux%u  %s", m_Renderer.Caps().Backend.c_str(), sc.Width, sc.Height, QualityName(m_SceneContext.Quality));
+        ImGui::Text("FPS          %7.1f", m_Metrics.Fps());
+        ImGui::Text("Frame        %7.2f ms", s.IntervalMs);
+        ImGui::Text("CPU frame    %7.2f ms", s.CpuFrameMs);
+        ImGui::Text("CPU update   %7.2f ms", s.CpuUpdateMs);
+        ImGui::Text("CPU submit   %7.2f ms", s.CpuRenderMs);
+        if (s.GpuMs >= 0)
+            ImGui::Text("GPU frame    %7.2f ms", s.GpuMs);
+        else
+            ImGui::TextDisabled("GPU frame        n/a");
+        ImGui::Text("Draw calls   %7u", s.Stats.DrawCalls);
+        ImGui::Text("Triangles    %7llu", static_cast<unsigned long long>(s.Stats.Triangles));
+        ImGui::Text("Instances    %7llu", static_cast<unsigned long long>(s.Stats.Instances));
+        for (uint32_t i = 0; i < s.Stats.CustomCount; ++i)
+            ImGui::Text("%-12s %7.0f", s.Stats.Custom[i].Name, s.Stats.Custom[i].Value);
+        if (m_Config.QueryMemoryBytes)
+            ImGui::Text("%-12s %7.1f MB", m_Config.MemoryLabel.c_str(), static_cast<double>(m_Config.QueryMemoryBytes()) / (1024.0 * 1024.0));
+        const std::vector<float>& h = m_Metrics.IntervalHistory();
+        if (!h.empty())
+            ImGui::PlotLines("##frametimes", h.data(), static_cast<int>(h.size()), 0, "frame ms (last 120)", 0.0f, 50.0f, ImVec2{0, 40});
     }
     ImGui::End();
 }
@@ -339,6 +496,8 @@ void Application::Resize(Uint32 width, Uint32 height)
 
 void Application::Shutdown()
 {
+    WriteMetrics();
+
     // Order: scene (models/SRBs) -> UI -> wait for GPU -> renderer (PBR, swap chain, device).
     if (m_Scenes)
     {

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <emscripten.h>
+#include <emscripten/heap.h>
 #include <emscripten/html5.h>
 
 #include "App/Application.h"
@@ -163,6 +164,8 @@ int main(int argc, char** argv)
     AppConfig config;
     config.AssetRoot = "/Assets/"; // --preload-file mount point
     config.UIScale   = static_cast<float>(emscripten_get_device_pixel_ratio());
+    config.QueryMemoryBytes = [] { return static_cast<uint64_t>(emscripten_get_heap_size()); };
+    config.MemoryLabel      = "WASM heap";
 
     // Page passes --mode plus ?args=… (shared app flags, see App/AppArgs.h).
     std::string                    mode = "gl";

@@ -9,9 +9,13 @@
 //
 // Launch with a backend:  adb shell am start -n <pkg>/android.app.NativeActivity --es mode gl|vk
 
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 #include <string>
+
+#include <unistd.h>
 
 #include <android/log.h>
 #include <android_native_app_glue.h>
@@ -93,6 +97,19 @@ void InitFileSystem(ANativeActivity* activity, Diligent::RENDER_DEVICE_TYPE type
     Diligent::AndroidFileSystem::Init(am, nullptr, activity->internalDataPath);
 }
 
+uint64_t ResidentMemoryBytes()
+{
+    // /proc/self/statm: size resident shared text lib data dt (in pages)
+    unsigned long size = 0, resident = 0;
+    if (FILE* f = std::fopen("/proc/self/statm", "r"))
+    {
+        if (std::fscanf(f, "%lu %lu", &size, &resident) != 2)
+            resident = 0;
+        std::fclose(f);
+    }
+    return static_cast<uint64_t>(resident) * static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+}
+
 void OnWindowCreated(android_app* app, AndroidState& s)
 {
     Diligent::NativeWindow window;
@@ -110,6 +127,8 @@ void OnWindowCreated(android_app* app, AndroidState& s)
     AppConfig config;
     config.AssetRoot = ""; // APK assets root == Assets/
     config.UIScale   = s.Density;
+    config.QueryMemoryBytes = ResidentMemoryBytes;
+    config.MemoryLabel      = "Resident";
     ParseAppArgs(SplitArgs(s.Args), config); // intent extra "args": shared app flags
 
     RendererCreateInfo ci;
@@ -255,6 +274,7 @@ void android_main(android_app* app)
     app->onAppCmd     = HandleCmd;
     app->onInputEvent = HandleInput;
 
+    auto lastFrame = std::chrono::steady_clock::now();
     while (!app->destroyRequested)
     {
         // Block while not visible (saves battery); poll while rendering.
@@ -273,7 +293,12 @@ void android_main(android_app* app)
             // No reliable resize events from native_app_glue (rotation):
             // re-query the surface size every frame; cheap if unchanged.
             s.App->Resize(0, 0);
-            s.App->Frame(1.0 / 60.0);
+            const auto now = std::chrono::steady_clock::now();
+            double     dt  = std::chrono::duration<double>(now - lastFrame).count();
+            lastFrame      = now;
+            if (dt <= 0.0 || dt > 0.25) // first frame after resume: don't jump the simulation
+                dt = 1.0 / 60.0;
+            s.App->Frame(dt);
         }
     }
 
