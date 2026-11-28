@@ -76,6 +76,8 @@ set(APP_SOURCES
     Source/Render/Renderer.h
     Source/Scene/Scene.cpp
     Source/Scene/Scene.h
+    Source/UI/ImGuiLayer.cpp
+    Source/UI/ImGuiLayer.h
 )
 
 if(PLATFORM_MACOS OR PLATFORM_WIN32 OR PLATFORM_LINUX)
@@ -111,6 +113,7 @@ target_link_libraries(DiligentSceneDemo PRIVATE
     Diligent-GraphicsTools
     Diligent-TextureLoader
     Diligent-AssetLoader
+    Diligent-Imgui
     DiligentFX
 )
 if(TARGET glfw)

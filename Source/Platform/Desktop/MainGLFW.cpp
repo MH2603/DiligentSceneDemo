@@ -15,6 +15,7 @@ extern "C" int _NSGetExecutablePath(char* buf, uint32_t* bufsize);
 #include <GLFW/glfw3.h>
 
 #include "App/Application.h"
+#include "imgui.h" // ImGuiKey values for Application::OnKey
 
 #if PLATFORM_MACOS && DEMO_HAS_VULKAN
 #    include "Platform/Desktop/MetalLayer.h"
@@ -25,10 +26,7 @@ namespace
 
 struct WindowState
 {
-    Application* App       = nullptr;
-    bool         Dragging  = false;
-    double       LastX     = 0;
-    double       LastY     = 0;
+    Application* App = nullptr;
 };
 
 std::filesystem::path ExecutableDir()
@@ -42,56 +40,118 @@ std::filesystem::path ExecutableDir()
     return std::filesystem::current_path();
 }
 
-void OnFramebufferSize(GLFWwindow* window, int width, int height)
+Application* AppOf(GLFWwindow* window)
 {
     auto* state = static_cast<WindowState*>(glfwGetWindowUserPointer(window));
+    return state ? state->App : nullptr;
+}
+
+// GLFW reports the cursor in window coordinates (points on macOS); the app
+// wants render-surface pixels.
+void WindowToPixels(GLFWwindow* window, double& x, double& y)
+{
+    int ww = 0, wh = 0, fw = 0, fh = 0;
+    glfwGetWindowSize(window, &ww, &wh);
+    glfwGetFramebufferSize(window, &fw, &fh);
+    if (ww > 0 && wh > 0)
+    {
+        x *= static_cast<double>(fw) / ww;
+        y *= static_cast<double>(fh) / wh;
+    }
+}
+
+float ContentScale(GLFWwindow* window)
+{
+    float sx = 1, sy = 1;
+    glfwGetWindowContentScale(window, &sx, &sy);
+    return sx > 0 ? sx : 1.0f;
+}
+
+ImGuiKey ToImGuiKey(int key)
+{
+    if (key >= GLFW_KEY_A && key <= GLFW_KEY_Z)
+        return static_cast<ImGuiKey>(ImGuiKey_A + (key - GLFW_KEY_A));
+    if (key >= GLFW_KEY_0 && key <= GLFW_KEY_9)
+        return static_cast<ImGuiKey>(ImGuiKey_0 + (key - GLFW_KEY_0));
+    switch (key)
+    {
+        case GLFW_KEY_TAB: return ImGuiKey_Tab;
+        case GLFW_KEY_LEFT: return ImGuiKey_LeftArrow;
+        case GLFW_KEY_RIGHT: return ImGuiKey_RightArrow;
+        case GLFW_KEY_UP: return ImGuiKey_UpArrow;
+        case GLFW_KEY_DOWN: return ImGuiKey_DownArrow;
+        case GLFW_KEY_PAGE_UP: return ImGuiKey_PageUp;
+        case GLFW_KEY_PAGE_DOWN: return ImGuiKey_PageDown;
+        case GLFW_KEY_HOME: return ImGuiKey_Home;
+        case GLFW_KEY_END: return ImGuiKey_End;
+        case GLFW_KEY_DELETE: return ImGuiKey_Delete;
+        case GLFW_KEY_BACKSPACE: return ImGuiKey_Backspace;
+        case GLFW_KEY_ENTER: return ImGuiKey_Enter;
+        case GLFW_KEY_KP_ENTER: return ImGuiKey_KeypadEnter;
+        case GLFW_KEY_ESCAPE: return ImGuiKey_Escape;
+        case GLFW_KEY_SPACE: return ImGuiKey_Space;
+        case GLFW_KEY_MINUS: return ImGuiKey_Minus;
+        case GLFW_KEY_PERIOD: return ImGuiKey_Period;
+        case GLFW_KEY_LEFT_CONTROL: return ImGuiKey_LeftCtrl;
+        case GLFW_KEY_RIGHT_CONTROL: return ImGuiKey_RightCtrl;
+        case GLFW_KEY_LEFT_SHIFT: return ImGuiKey_LeftShift;
+        case GLFW_KEY_RIGHT_SHIFT: return ImGuiKey_RightShift;
+        case GLFW_KEY_LEFT_ALT: return ImGuiKey_LeftAlt;
+        case GLFW_KEY_RIGHT_ALT: return ImGuiKey_RightAlt;
+        case GLFW_KEY_LEFT_SUPER: return ImGuiKey_LeftSuper;
+        case GLFW_KEY_RIGHT_SUPER: return ImGuiKey_RightSuper;
+        default: return ImGuiKey_None;
+    }
+}
+
+void OnFramebufferSize(GLFWwindow* window, int width, int height)
+{
     if (width > 0 && height > 0)
-        state->App->Resize(static_cast<Diligent::Uint32>(width), static_cast<Diligent::Uint32>(height));
+        AppOf(window)->Resize(static_cast<Diligent::Uint32>(width), static_cast<Diligent::Uint32>(height));
 }
 
 void OnMouseButton(GLFWwindow* window, int button, int action, int /*mods*/)
 {
-    auto* state = static_cast<WindowState*>(glfwGetWindowUserPointer(window));
-    if (button == GLFW_MOUSE_BUTTON_LEFT)
-    {
-        state->Dragging = (action == GLFW_PRESS);
-        glfwGetCursorPos(window, &state->LastX, &state->LastY);
-    }
+    // GLFW: 0 left, 1 right, 2 middle — same convention as the app.
+    AppOf(window)->OnPointerButton(button, action == GLFW_PRESS);
 }
 
 void OnCursorPos(GLFWwindow* window, double x, double y)
 {
-    auto* state = static_cast<WindowState*>(glfwGetWindowUserPointer(window));
-    if (state->Dragging)
-        state->App->OnOrbit(static_cast<float>(x - state->LastX), static_cast<float>(y - state->LastY));
-    state->LastX = x;
-    state->LastY = y;
+    WindowToPixels(window, x, y);
+    AppOf(window)->OnPointerMove(static_cast<float>(x), static_cast<float>(y));
 }
 
 void OnContentScale(GLFWwindow* window, float /*xscale*/, float /*yscale*/)
 {
 #if PLATFORM_MACOS && DEMO_HAS_VULKAN
     UpdateMetalLayerScale(window); // no-op for GL windows
-#else
-    (void)window;
 #endif
+    AppOf(window)->SetUIScale(ContentScale(window));
 }
 
 void OnScroll(GLFWwindow* window, double /*dx*/, double dy)
 {
-    auto* state = static_cast<WindowState*>(glfwGetWindowUserPointer(window));
-    state->App->OnZoom(static_cast<float>(dy));
+    AppOf(window)->OnWheel(static_cast<float>(dy));
 }
 
-void OnKey(GLFWwindow* window, int key, int /*scancode*/, int action, int /*mods*/)
+void OnKey(GLFWwindow* window, int key, int /*scancode*/, int action, int mods)
 {
-    if (action != GLFW_PRESS)
-        return;
-    auto* state = static_cast<WindowState*>(glfwGetWindowUserPointer(window));
-    if (key == GLFW_KEY_ESCAPE)
+    if (action == GLFW_REPEAT)
+        action = GLFW_PRESS;
+    Application* app = AppOf(window);
+    app->OnKey(ImGuiKey_ModCtrl, (mods & GLFW_MOD_CONTROL) != 0);
+    app->OnKey(ImGuiKey_ModShift, (mods & GLFW_MOD_SHIFT) != 0);
+    app->OnKey(ImGuiKey_ModAlt, (mods & GLFW_MOD_ALT) != 0);
+    app->OnKey(ImGuiKey_ModSuper, (mods & GLFW_MOD_SUPER) != 0);
+    app->OnKey(ToImGuiKey(key), action == GLFW_PRESS);
+    if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
         glfwSetWindowShouldClose(window, GLFW_TRUE);
-    else if (key == GLFW_KEY_R)
-        state->App->OnResetCamera();
+}
+
+void OnChar(GLFWwindow* window, unsigned int codepoint)
+{
+    AppOf(window)->OnText(codepoint);
 }
 
 } // namespace
@@ -109,6 +169,7 @@ int main(int argc, char** argv)
     //   --frames N          close the window after N frames (smoke tests / CI)
     //   --screenshot PATH   save the last frame (needs --frames) as PNG
     //   --orbit DX          orbit the camera by DX pixels before rendering
+    //   --no-ui             no ImGui (pixel-exact screenshots of the 3D view)
 #if DEMO_HAS_VULKAN
     std::string mode = "vk";
 #else
@@ -128,6 +189,8 @@ int main(int argc, char** argv)
             screenshotPath = argv[++i];
         else if (arg == "--orbit" && i + 1 < argc)
             initialOrbit = std::stof(argv[++i]);
+        else if (arg == "--no-ui")
+            config.ShowUI = false;
         else
             config.ModelPath = arg;
     }
@@ -186,6 +249,8 @@ int main(int argc, char** argv)
     int fbWidth = 0, fbHeight = 0;
     glfwGetFramebufferSize(window, &fbWidth, &fbHeight); // pixels (Retina-aware)
 
+    config.UIScale = ContentScale(window);
+
     RendererCreateInfo rendererCI;
     rendererCI.Width              = static_cast<Diligent::Uint32>(fbWidth);
     rendererCI.Height             = static_cast<Diligent::Uint32>(fbHeight);
@@ -218,6 +283,7 @@ int main(int argc, char** argv)
             glfwSetCursorPosCallback(window, OnCursorPos);
             glfwSetScrollCallback(window, OnScroll);
             glfwSetKeyCallback(window, OnKey);
+            glfwSetCharCallback(window, OnChar);
 
             app.OnOrbit(initialOrbit, 0);
 
@@ -263,6 +329,7 @@ int main(int argc, char** argv)
         glfwSetCursorPosCallback(window, nullptr);
         glfwSetScrollCallback(window, nullptr);
         glfwSetKeyCallback(window, nullptr);
+        glfwSetCharCallback(window, nullptr);
 
         app.Shutdown(); // explicit: GPU objects die while the window/GL context is still alive
     }

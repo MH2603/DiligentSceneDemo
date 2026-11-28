@@ -73,6 +73,9 @@ public:
     Diligent::IRenderDevice*  Device() const { return m_pDevice; }
     Diligent::IDeviceContext* Context() const { return m_pContext; }
 
+    // Current swap chain description (the last known one while the surface is suspended).
+    const Diligent::SwapChainDesc& SwapChainDescription() const;
+
     float AspectRatio() const;
     bool  IsNegativeOneToOneZ() const;
 

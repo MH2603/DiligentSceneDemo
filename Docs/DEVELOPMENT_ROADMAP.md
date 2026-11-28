@@ -55,13 +55,15 @@ Scratch dir below = the session scratchpad; never write test output into the rep
 cmake --preset macos-debug && cmake --build --preset macos-debug
 ./Build/macos-debug/DiligentSceneDemo --mode vk --frames 30 --screenshot $S/vk.png
 ./Build/macos-debug/DiligentSceneDemo --mode gl --frames 30 --screenshot $S/gl.png
-# compare: mean abs diff must stay ~0.2/255; look at both PNGs
+python3 -I Tools/imgdiff.py $S/vk.png $S/gl.png --max-mean 0.5   # stdlib-only PNG diff; ~0.17/255 expected
+# --region x0,y0,x1,y1 to compare part of the frame, --out diff.png for an amplified diff image
 
 # Web
 source /Volumes/MH_Kingston/PersonProject/emsdk/emsdk_env.sh >/dev/null
 cmake --preset web-release && cmake --build --preset web-release
 python3 Build/web-release/serve.py --dir Build/web-release --port 8765 --report-dir $S/r &
 open -a Safari "http://localhost:8765/?api=webgl&report=1"   # read $S/r/webgl.png + webgl-ready.json
+# extra app flags on the Web: &args=--no-ui%20--scene%20grass  (space-separated, same as desktop)
 
 # Android (emulator DiligentSceneDemo_API34 = emulator-5554)
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
@@ -244,3 +246,4 @@ Report: files changed, verification commands + results, screenshot paths, metric
 |---|---|---|---|
 | 2026-11-28 | Setup | Android WIP committed on main; `playground` branch; spec moved to Docs/ARCHITECTURE.md; this roadmap | fb4e7f0, 6a86701 |
 | 2026-11-28 | P0 Android | APK builds (JDK 17); lifecycle test GL + VK on emulator API 34: 0 errors, 0 crashes; screenshots correct at start/orbit/resume/rotate. No code changes needed. | (this commit) |
+| 2026-11-28 | M0 ImGui | `UI/ImGuiLayer` (plain `ImGuiImplDiligent`; app sets display size/time/UI scale). Platforms send neutral pointer/wheel/key/text events; the app routes them to ImGui first, viewport (orbit/zoom/R) otherwise. `--no-ui` (desktop, Web `args=`). Added `Tools/imgdiff.py`. Verified: `--no-ui` VK frame identical to pre-M0 (diff 0.000); VK vs GL 0.175/255; panel renders on macOS VK/GL, WebGL (Safari), Android GL/VK (lifecycle tests 0 errors); leaks 0 on VK and GL. Not yet verified automatically: drag on a UI window doesn't orbit (needs `--pointer`, M2). Note: Diligent doesn't build `imgui_demo.cpp`, so `ShowDemoWindow` is unavailable. | (this commit) |

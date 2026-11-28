@@ -40,6 +40,7 @@
 
 <script>
   // ?api=webgl|webgpu starts immediately (bookmarks, automated tests).
+  // ?args=... extra app arguments, space separated (same flags as desktop, e.g. args=--no-ui).
   // ?report=1 (dev/test only): POST state, console log and a frame capture to
   // serve.py's /__report endpoint so a run can be verified without screenshots.
   const params    = new URLSearchParams(location.search);
@@ -85,7 +86,8 @@
     try {
       window.Module = {
         canvas: document.getElementById('canvas'),
-        arguments: ['--mode', api === 'webgpu' ? 'wgpu' : 'gl'],
+        arguments: ['--mode', api === 'webgpu' ? 'wgpu' : 'gl',
+                    ...(params.get('args') || '').split(' ').filter(a => a.length > 0)],
         print: t => { console.log(t); logLines.push(t); },
         printErr: t => { console.warn(t); logLines.push(t); },
         setStatus: t => { if (t) setStatus(t); },

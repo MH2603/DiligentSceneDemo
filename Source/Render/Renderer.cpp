@@ -244,10 +244,15 @@ void Renderer::Resize(Uint32 width, Uint32 height)
         m_pSwapChain->Resize(width, height, SURFACE_TRANSFORM_IDENTITY);
 }
 
-float Renderer::AspectRatio() const
+const SwapChainDesc& Renderer::SwapChainDescription() const
 {
     // Swap chain may be gone while the app is paused (mobile).
-    const SwapChainDesc& d = m_pSwapChain ? m_pSwapChain->GetDesc() : m_SwapChainDesc;
+    return m_pSwapChain ? m_pSwapChain->GetDesc() : m_SwapChainDesc;
+}
+
+float Renderer::AspectRatio() const
+{
+    const SwapChainDesc& d = SwapChainDescription();
     return d.Height > 0 ? static_cast<float>(d.Width) / static_cast<float>(d.Height) : 1.0f;
 }
 

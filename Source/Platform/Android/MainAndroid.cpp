@@ -40,11 +40,10 @@ struct AndroidState
     bool                         Failed     = false; // init failed: stop rendering
     bool                         Visible    = false; // has window + resumed
 
-    // Touch gestures: 1 finger = orbit, 2 fingers = pinch zoom.
+    // Touch: 1 finger = primary pointer (UI, or orbit in the viewport), 2 fingers = pinch zoom.
     int   ActivePointers = 0;
-    float LastX = 0, LastY = 0;
-    float LastPinchDist = 0;
-    float Density       = 1; // px per dp, so gestures feel the same on all screens
+    float LastPinchDist  = 0;
+    float Density        = 1; // px per dp: the UI scale, so UI and gestures have the same physical size everywhere
 };
 
 // Reads the "mode" string extra from the launching Intent via JNI.
@@ -108,6 +107,7 @@ void OnWindowCreated(android_app* app, AndroidState& s)
     InitFileSystem(app->activity, s.DeviceType);
 
     AppConfig config;
+    config.UIScale            = s.Density;
     config.ModelPath          = "Models/DamagedHelmet/DamagedHelmet.gltf";
     config.EnvironmentMapPath = "Textures/papermill.ktx";
 
@@ -173,49 +173,60 @@ int32_t HandleInput(android_app* app, AInputEvent* event)
         return std::sqrt(dx * dx + dy * dy);
     };
 
+    Application& a = *s.App;
     switch (action)
     {
         case AMOTION_EVENT_ACTION_DOWN:
+            s.ActivePointers = 1;
+            a.OnPointerMove(AMotionEvent_getX(event, 0), AMotionEvent_getY(event, 0));
+            a.OnPointerButton(0, true);
+            return 1;
+
         case AMOTION_EVENT_ACTION_POINTER_DOWN:
-        case AMOTION_EVENT_ACTION_POINTER_UP:
-            // (Re)start the gesture with the current pointer set.
-            s.ActivePointers = action == AMOTION_EVENT_ACTION_POINTER_UP ? static_cast<int>(count) - 1 : static_cast<int>(count);
-            s.LastX          = AMotionEvent_getX(event, 0);
-            s.LastY          = AMotionEvent_getY(event, 0);
+            // Second finger: end the one-finger gesture, start pinching.
+            if (s.ActivePointers == 1)
+                a.OnPointerButton(0, false);
+            s.ActivePointers = static_cast<int>(count);
             if (count >= 2)
                 s.LastPinchDist = pinchDist();
-            if (action == AMOTION_EVENT_ACTION_POINTER_UP && count >= 2)
-            {
-                // Continue orbiting from a finger that is still down.
-                const size_t lifted = (AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
-                    AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
-                const size_t keep = lifted == 0 ? 1 : 0;
-                s.LastX           = AMotionEvent_getX(event, keep);
-                s.LastY           = AMotionEvent_getY(event, keep);
-            }
             return 1;
+
+        case AMOTION_EVENT_ACTION_POINTER_UP:
+        {
+            s.ActivePointers = static_cast<int>(count) - 1;
+            if (s.ActivePointers >= 2)
+            {
+                s.LastPinchDist = 0; // re-seed on next move with the remaining pair
+                return 1;
+            }
+            // One finger left: continue as a one-finger drag from it.
+            const size_t lifted = (AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
+                AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
+            const size_t keep = lifted == 0 ? 1 : 0;
+            a.OnPointerMove(AMotionEvent_getX(event, keep), AMotionEvent_getY(event, keep));
+            a.OnPointerButton(0, true);
+            return 1;
+        }
 
         case AMOTION_EVENT_ACTION_MOVE:
             if (s.ActivePointers >= 2 && count >= 2)
             {
                 const float d = pinchDist();
                 if (s.LastPinchDist > 0 && d > 0)
-                    s.App->OnZoom(std::log(d / s.LastPinchDist) / std::log(1.0f / 0.9f)); // spread = zoom in
+                    a.OnZoom(std::log(d / s.LastPinchDist) / std::log(1.0f / 0.9f)); // spread = zoom in
                 s.LastPinchDist = d;
             }
             else if (s.ActivePointers == 1)
             {
-                const float x = AMotionEvent_getX(event, 0);
-                const float y = AMotionEvent_getY(event, 0);
-                // Convert px to dp so one finger-width feels the same everywhere.
-                s.App->OnOrbit((x - s.LastX) / s.Density, (y - s.LastY) / s.Density);
-                s.LastX = x;
-                s.LastY = y;
+                // Pixels; the app converts to dp with the UI scale.
+                a.OnPointerMove(AMotionEvent_getX(event, 0), AMotionEvent_getY(event, 0));
             }
             return 1;
 
         case AMOTION_EVENT_ACTION_UP:
         case AMOTION_EVENT_ACTION_CANCEL:
+            if (s.ActivePointers == 1)
+                a.OnPointerButton(0, false);
             s.ActivePointers = 0;
             return 1;
     }

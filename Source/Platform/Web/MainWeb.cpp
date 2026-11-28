@@ -17,6 +17,7 @@
 #include <emscripten/html5.h>
 
 #include "App/Application.h"
+#include "imgui.h" // ImGuiKey values for Application::OnKey
 
 namespace
 {
@@ -26,7 +27,6 @@ constexpr const char* kCanvas = "#canvas";
 struct WebState
 {
     std::unique_ptr<Application> App;
-    bool                         Dragging    = false;
     long                         FrameCount  = 0;
     double                       PrevTimeMs  = 0;
 };
@@ -69,20 +69,15 @@ EM_BOOL OnResize(int, const EmscriptenUiEvent*, void*)
 
 EM_BOOL OnMouse(int eventType, const EmscriptenMouseEvent* e, void*)
 {
-    switch (eventType)
-    {
-        case EMSCRIPTEN_EVENT_MOUSEDOWN:
-            if (e->button == 0) g_State.Dragging = true;
-            break;
-        case EMSCRIPTEN_EVENT_MOUSEUP:
-            if (e->button == 0) g_State.Dragging = false;
-            break;
-        case EMSCRIPTEN_EVENT_MOUSEMOVE:
-            // CSS pixels, same scale as desktop window coordinates.
-            if (g_State.Dragging)
-                g_State.App->OnOrbit(static_cast<float>(e->movementX), static_cast<float>(e->movementY));
-            break;
-    }
+    // targetX/Y are CSS pixels relative to the canvas; the app wants canvas pixels.
+    const double dpr = emscripten_get_device_pixel_ratio();
+    g_State.App->OnPointerMove(static_cast<float>(e->targetX * dpr), static_cast<float>(e->targetY * dpr));
+    // DOM buttons: 0 left, 1 middle, 2 right -> app: 0 primary, 1 right, 2 middle.
+    const int button = e->button == 1 ? 2 : (e->button == 2 ? 1 : e->button);
+    if (eventType == EMSCRIPTEN_EVENT_MOUSEDOWN)
+        g_State.App->OnPointerButton(button, true);
+    else if (eventType == EMSCRIPTEN_EVENT_MOUSEUP)
+        g_State.App->OnPointerButton(button, false);
     return EM_TRUE;
 }
 
@@ -94,18 +89,52 @@ EM_BOOL OnWheel(int, const EmscriptenWheelEvent* e, void*)
         steps /= 100.0;
     else if (e->deltaMode == DOM_DELTA_PAGE)
         steps *= 3.0;
-    g_State.App->OnZoom(static_cast<float>(-steps));
+    g_State.App->OnWheel(static_cast<float>(-steps));
     return EM_TRUE; // prevent page scroll
 }
 
-EM_BOOL OnKey(int, const EmscriptenKeyboardEvent* e, void*)
+ImGuiKey ToImGuiKey(const std::string& key)
 {
-    if (std::string{e->key} == "r" || std::string{e->key} == "R")
+    if (key.size() == 1)
     {
-        g_State.App->OnResetCamera();
-        return EM_TRUE;
+        const char c = key[0];
+        if (c >= 'a' && c <= 'z') return static_cast<ImGuiKey>(ImGuiKey_A + (c - 'a'));
+        if (c >= 'A' && c <= 'Z') return static_cast<ImGuiKey>(ImGuiKey_A + (c - 'A'));
+        if (c >= '0' && c <= '9') return static_cast<ImGuiKey>(ImGuiKey_0 + (c - '0'));
+        if (c == ' ') return ImGuiKey_Space;
+        if (c == '-') return ImGuiKey_Minus;
+        if (c == '.') return ImGuiKey_Period;
+        return ImGuiKey_None;
     }
-    return EM_FALSE;
+    static const struct { const char* Name; ImGuiKey Key; } kNamed[] = {
+        {"Tab", ImGuiKey_Tab}, {"ArrowLeft", ImGuiKey_LeftArrow}, {"ArrowRight", ImGuiKey_RightArrow},
+        {"ArrowUp", ImGuiKey_UpArrow}, {"ArrowDown", ImGuiKey_DownArrow}, {"PageUp", ImGuiKey_PageUp},
+        {"PageDown", ImGuiKey_PageDown}, {"Home", ImGuiKey_Home}, {"End", ImGuiKey_End},
+        {"Delete", ImGuiKey_Delete}, {"Backspace", ImGuiKey_Backspace}, {"Enter", ImGuiKey_Enter},
+        {"Escape", ImGuiKey_Escape}, {"Control", ImGuiKey_LeftCtrl}, {"Shift", ImGuiKey_LeftShift},
+        {"Alt", ImGuiKey_LeftAlt}, {"Meta", ImGuiKey_LeftSuper},
+    };
+    for (const auto& k : kNamed)
+        if (key == k.Name)
+            return k.Key;
+    return ImGuiKey_None;
+}
+
+EM_BOOL OnKey(int eventType, const EmscriptenKeyboardEvent* e, void*)
+{
+    const bool down = eventType == EMSCRIPTEN_EVENT_KEYDOWN;
+    Application& app = *g_State.App;
+    app.OnKey(ImGuiKey_ModCtrl, e->ctrlKey);
+    app.OnKey(ImGuiKey_ModShift, e->shiftKey);
+    app.OnKey(ImGuiKey_ModAlt, e->altKey);
+    app.OnKey(ImGuiKey_ModSuper, e->metaKey);
+    const std::string key = e->key;
+    app.OnKey(ToImGuiKey(key), down);
+    // Printable single-byte characters become text input (enough for numeric fields).
+    if (down && key.size() == 1 && !e->ctrlKey && !e->metaKey)
+        app.OnText(static_cast<unsigned char>(key[0]));
+    // Keep browser shortcuts (reload, devtools) working; swallow the rest.
+    return (e->ctrlKey || e->metaKey) ? EM_FALSE : EM_TRUE;
 }
 
 const char* OnBeforeUnload(int, const void*, void*)
@@ -130,12 +159,18 @@ void Fail(const char* message)
 
 int main(int argc, char** argv)
 {
+    AppConfig   config;
     std::string mode = "gl";
-    for (int i = 1; i + 1 < argc; ++i)
-        if (std::string{argv[i]} == "--mode")
-            mode = argv[i + 1];
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string arg = argv[i];
+        if (arg == "--mode" && i + 1 < argc)
+            mode = argv[++i];
+        else if (arg == "--no-ui")
+            config.ShowUI = false;
+    }
+    config.UIScale = static_cast<float>(emscripten_get_device_pixel_ratio());
 
-    AppConfig config;
     config.ModelPath          = "/Assets/Models/DamagedHelmet/DamagedHelmet.gltf"; // --preload-file
     config.EnvironmentMapPath = "/Assets/Textures/papermill.ktx";
 
@@ -174,6 +209,7 @@ int main(int argc, char** argv)
     emscripten_set_mousemove_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, EM_TRUE, OnMouse);
     emscripten_set_wheel_callback(kCanvas, nullptr, EM_TRUE, OnWheel);
     emscripten_set_keydown_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, EM_TRUE, OnKey);
+    emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, EM_TRUE, OnKey);
     emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, EM_TRUE, OnResize);
     emscripten_set_beforeunload_callback(nullptr, OnBeforeUnload);
 

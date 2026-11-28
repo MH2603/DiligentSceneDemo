@@ -9,7 +9,8 @@ See README.md for build/run commands and layout.
 - Smoke test (use after every rendering change, then look at the PNG):
   `./Build/macos-debug/DiligentSceneDemo --mode vk --frames 30 --screenshot <scratch>/out.png`
 - Cross-check backends: capture with `--mode vk` and `--mode gl`; the frames should be near-identical
-  (measured mean diff 0.17/255). A visible difference means a backend-specific bug.
+  (measured mean diff 0.17/255, `python3 -I Tools/imgdiff.py a.png b.png`). A visible difference means a
+  backend-specific bug. Use `--no-ui` for pixel comparisons (the ImGui panel shows live FPS).
 - Web check: `python3 Build/web-release/serve.py --dir Build/web-release --port 8765 --report-dir <scratch>/r`
   then `open -a Safari "http://localhost:8765/?api=webgl&report=1"` and read `<scratch>/r/webgl.png` +
   `webgl-ready.json` (or `-error.json`). Safari 18.3 here has no WebGPU (`webgpuAvailable: false`).
@@ -26,6 +27,9 @@ See README.md for build/run commands and layout.
 - Shutdown order: Scene (models/SRBs) → PBR renderer → context flush → swap chain/context/device →
   window. GPU objects must be released while the GL context is still alive.
 - Avoid single-implementation interfaces and new dependencies.
+- Input: platforms translate native events into `Application::OnPointerMove/OnPointerButton/OnWheel/OnKey/OnText`
+  (pixels, ImGuiKey values). The app gives them to ImGui first and to the viewport only if ImGui doesn't want them.
+  Don't add per-platform gesture logic beyond pinch-zoom.
 
 ## Diligent gotchas found so far
 
