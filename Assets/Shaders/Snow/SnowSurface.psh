@@ -1,0 +1,67 @@
+// Snow shading: bright diffuse + blue sky ambient; compressed snow is darker and bluer
+// (packed snow), optional view-dependent sparkle on fresh snow, soft contact shadow of the ball.
+// Normals come from heightmap finite differences at heightmap (not grid) resolution.
+#include "Common/Output.fxh"
+#include "Snow/SnowCommon.fxh"
+
+Texture2D    g_Height;
+SamplerState g_Height_sampler;
+
+struct PSInput
+{
+    float4 Pos      : SV_POSITION;
+    float3 WorldPos : WORLD_POS;
+    float2 UV       : TEX_COORD;
+};
+
+float Compression(float2 uv)
+{
+    return g_Height.SampleLevel(g_Height_sampler, uv, 0.0).r;
+}
+
+float Hash(float3 p)
+{
+    p = frac(p * 0.3183099 + float3(0.1, 0.2, 0.3));
+    p *= 17.0;
+    return frac(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+float4 main(in PSInput PSIn) : SV_Target
+{
+    float2 uv = PSIn.UV;
+    float  e  = g_Snow.y;
+    float  c  = Compression(uv);
+    float  hL = g_Snow.x * (1.0 - Compression(uv - float2(e, 0.0)));
+    float  hR = g_Snow.x * (1.0 - Compression(uv + float2(e, 0.0)));
+    float  hD = g_Snow.x * (1.0 - Compression(uv - float2(0.0, e)));
+    float  hU = g_Snow.x * (1.0 - Compression(uv + float2(0.0, e)));
+    float3 n  = normalize(float3(-(hR - hL), 2.0 * g_Snow.z, -(hU - hD)));
+
+    float3 L   = g_LightDir.xyz;
+    float  ndl = saturate(dot(n, L));
+
+    // Soft contact shadow: the ball's centre projected along the light onto this point's height.
+    float3 wp      = PSIn.WorldPos;
+    float2 shadowC = g_Ball.xz - L.xz * ((g_Ball.y - wp.y) / max(L.y, 0.2));
+    float2 ds      = wp.xz - shadowC;
+    float  r       = g_Ball.w;
+    float  shadow  = 1.0 - 0.85 * exp(-dot(ds, ds) / (r * r * 0.6));
+
+    float  packing = saturate(c * 1.4);
+    float3 albedo = lerp(float3(0.93, 0.95, 0.98), float3(0.52, 0.63, 0.82), packing);
+    float3 sun    = float3(1.0, 0.95, 0.88) * 1.25;
+    float3 sky    = float3(0.30, 0.37, 0.50);
+    float3 col    = albedo * (sun * ndl * shadow + sky * (0.55 + 0.45 * n.y) * lerp(1.0, 0.8, packing));
+
+    if (g_LightDir.w > 0.5)
+    {
+        float3 V  = normalize(g_CameraPos.xyz - wp);
+        float3 H  = normalize(L + V);
+        float  sp = pow(saturate(dot(n, H)), 24.0);
+        float  glint = step(0.985, Hash(floor(wp * 70.0)));
+        col += float3(1.0, 1.0, 1.0) * glint * sp * 3.0 * (1.0 - packing) * shadow;
+    }
+
+    col = ApplyFog(col, wp);
+    return EncodeOutput(float4(col, 1.0));
+}
