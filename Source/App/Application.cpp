@@ -218,6 +218,9 @@ void Application::WriteMetrics()
 void Application::BuildUI()
 {
     ImGui::SetNextWindowPos(ImVec2{10, 10}, ImGuiCond_FirstUseEver);
+    // On narrow (portrait phone) screens start collapsed so the scene is visible; tap the title to open.
+    if (ImGui::GetIO().DisplaySize.x < 700.0f)
+        ImGui::SetNextWindowCollapsed(true, ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Diligent Playground", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         // Scene selector

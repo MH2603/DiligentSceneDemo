@@ -1,7 +1,20 @@
-# Diligent Scene Demo
+# Diligent Rendering Playground
 
-Minimal cross-platform static 3D scene viewer: C++20 + [Diligent Engine](https://github.com/DiligentGraphics/DiligentEngine),
-glTF 2.0 assets, PBR materials with image-based lighting, orbit camera.
+Cross-platform real-time rendering playground: C++20 + [Diligent Engine](https://github.com/DiligentGraphics/DiligentEngine),
+one app with switchable demo scenes, a Dear ImGui parameter panel and a performance overlay.
+
+| Scene (`--scene`) | Shows |
+|---|---|
+| `helmet` | glTF PBR (metallic/roughness), image-based + directional lighting |
+| `animation` | skeletal animation (Khronos CesiumMan) through the PBR renderer |
+| `grass` | GPU-instanced grass, wind and pointer bending in the vertex shader |
+| `water` | flow-map water: two-phase normals, Fresnel, environment reflection, transparency |
+| `snow` | GPU heightmap deformation with recovery, instanced snowflakes |
+| `flow_field` | CPU flow-field navigation + thousands of agents with instanced GPU skinning |
+| `empty` | minimal reference scene (custom PSO/shader) |
+
+Architecture: `Docs/ARCHITECTURE.md` (spec), `Docs/M1_DESIGN.md` (as built), `Docs/DEVELOPMENT_ROADMAP.md`
+(plan + progress log), `Docs/PLATFORM_SUPPORT.md` (test matrix, fallbacks).
 
 | Platform | Status | Backend |
 |---|---|---|
@@ -55,7 +68,8 @@ Assets are copied next to the executable at build time, so it runs from any work
 
 | Input | Action |
 |---|---|
-| Left-drag | orbit |
+| Left-drag | orbit (or interact with the scene in *Interact* mode: grass, snow, flow field) |
+| Right-drag | orbit |
 | Scroll | zoom |
 | `R` | reset camera |
 | `Esc` | quit |
